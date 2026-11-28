@@ -289,6 +289,7 @@
     if(!wikiID){$('wiki-create').hidden=false;return;}
     key=location.hash.slice(1).split('/')[0];if(!/^[A-Za-z0-9_-]{43}(?:\/attachment-[a-f0-9-]{36})?$/.test(location.hash.slice(1)))throw new Error('This link is missing its key. Ask for the complete wiki URL, including #key.');
     const derived=await derive(decode(key));if(derived.id!==wikiID)throw new Error('The key does not match this wiki.');auth=derived.auth;
+    const artifacts=$('wiki-artifacts-link');if(artifacts){artifacts.href=root()+'/artifacts#'+key;artifacts.hidden=false;}
     const meta=await api('');showRetention(meta.retention);$('wiki-title').textContent=meta.title;$('wiki-main').hidden=false;
     book?.ready();
     void mayflyCompanions(fullURL(),$('companions'));

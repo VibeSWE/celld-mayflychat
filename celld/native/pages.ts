@@ -2,6 +2,7 @@ import { instructions, staticFiles, templates } from "./assets.generated";
 import { b64, HTTPError, plain } from "./protocol";
 import { privacyText, type Settings } from "./settings";
 
+export const artifactFrameCSP = "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 export const csp = "default-src 'none'; connect-src 'self'; img-src http: https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function quality(raw: string): number {
   // strconv.ParseFloat also accepts hexadecimal floats and numeric separators.
@@ -125,6 +126,15 @@ export function publicPage(request: Request, path: string, config: Settings, wik
     response.headers.set('Content-Security-Policy', `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`);
     return response;
   }
+  if (path === '/static/artifact-frame') {
+    // Interactive artifacts run their own inline scripts, so this policy has no
+    // nonce. The sandbox (no allow-same-origin) gives an opaque origin; every
+    // fetch directive is closed, so code can compute and draw but not connect.
+    const response=render('artifact-frame');
+    response.headers.set('Content-Security-Policy', artifactFrameCSP);
+    response.headers.set('X-DNS-Prefetch-Control', 'off');
+    return response;
+  }
   if (path === '/static/markdown-file-frame') {
     const response=render('markdown-file-frame');
     const nonce=/script-src 'nonce-([^']+)'/.exec(response.headers.get('Content-Security-Policy') || '')?.[1];
@@ -132,6 +142,12 @@ export function publicPage(request: Request, path: string, config: Settings, wik
     response.headers.set('Content-Security-Policy', `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}'; connect-src http: https:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`);
     return response;
   }
+  // Libraries React artifacts load on demand. The studio fetches them and hands
+  // the text to the sandboxed frame, which has no network access of its own.
+  if (path === '/static/artifact-lib/NOTICES.txt') return new Response(staticFiles['static/artifact-lib/NOTICES.txt'], { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' } });
+  const artifactLib = /^\/static\/artifact-lib\/(react|sucrase|tailwind|lucide|recharts|mathjs|lodash|d3|papaparse|xlsx|chartjs|tone|mammoth|plotly|three)\.js$/.exec(path);
+  if (artifactLib) return new Response(staticFiles[`static/artifact-lib/${artifactLib[1]}.js`], { headers: { 'Content-Type': 'text/javascript; charset=utf-8',
+    'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
   if (path === '/static/mermaid.js') return new Response(staticFiles['static/mermaid.js'], { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } });
   if (path.startsWith("/static/") && Object.hasOwn(staticFiles, path.slice(1))) return plain(staticFiles[path.slice(1)]);
   if (path === "/llms.txt" || /^\/docs\/[^/]+$/.test(path)) {

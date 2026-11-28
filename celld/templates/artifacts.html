@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><title>Mayfly Artifacts</title>{{template "site-head" .}}
+<style nonce="{{.CSPNonce}}">
+{{browser "artifacts.css"}}
+{{browser "artifact-design.css"}}
+{{browser "wiki-mermaid.css"}}
+{{browser "wiki-html.css"}}
+</style></head>
+<body class="studio-body" data-wiki-id="{{.WikiID}}">
+<div class="studio" id="studio">
+<header class="studio-header">
+  <a class="brand" href="/">Mayfly <span>Artifacts</span></a>
+  <button id="studio-nav-toggle" class="studio-icon-button studio-mobile-only" type="button" aria-controls="studio-sidebar" aria-expanded="false">Artifacts</button>
+  <nav class="studio-header-links" aria-label="Studio"><a id="studio-wiki-link" href="/wiki">Back to wiki</a><a href="/docs/artifacts.md">Artifacts guide</a><a href="/static/artifact-lib/NOTICES.txt">Licenses</a></nav>
+</header>
+<p id="studio-status" class="studio-status" role="status" aria-live="polite"></p>
+<div class="studio-main">
+<aside class="studio-sidebar" id="studio-sidebar" aria-label="Artifacts">
+  <form id="studio-new" class="studio-new">
+    <h2>New artifact</h2>
+    <label>Title<input id="studio-new-title" required maxlength="160" placeholder="Checkout flow"></label>
+    <fieldset class="studio-types"><legend>Kind</legend>
+      <label><input type="radio" name="studio-new-type" value="design" checked><span><strong>Wireframe</strong><small>Canvas, frames, clickable prototype</small></span></label>
+      <label><input type="radio" name="studio-new-type" value="html"><span><strong>HTML app</strong><small>Interactive page in a sandbox</small></span></label>
+      <label><input type="radio" name="studio-new-type" value="react"><span><strong>React app</strong><small>JSX with Tailwind, icons and charts</small></span></label>
+      <label><input type="radio" name="studio-new-type" value="markdown"><span><strong>Document</strong><small>Rendered Markdown</small></span></label>
+    </fieldset>
+    <label id="studio-new-preset-label">Starting frame<select id="studio-new-preset"><option value="phone">Phone · 390×844</option><option value="tablet">Tablet · 834×1194</option><option value="desktop">Desktop · 1440×900</option></select></label>
+    <button class="primary" type="submit">Create</button>
+  </form>
+  <div class="studio-list-head"><h2>In this wiki</h2><input id="studio-filter" type="search" placeholder="Filter" aria-label="Filter artifacts"></div>
+  <ul id="studio-list" class="studio-list"></ul>
+</aside>
+<section class="studio-workspace" aria-label="Artifact workspace">
+  <div id="studio-empty" class="studio-empty"><h1>Artifacts</h1><p>Wireframes, interactive HTML and documents that live in this wiki. People and agents edit the same versioned artifacts; everyone with the complete wiki link can open them.</p><p class="meta">Create one on the left, or ask an agent to publish one with <code>wiki.mjs artifact-publish</code>.</p></div>
+  <div id="studio-editor" class="studio-editor" hidden>
+    <div class="studio-toolbar">
+      <span id="studio-kind" class="studio-kind"></span>
+      <input id="studio-title" class="studio-title" aria-label="Artifact title" maxlength="160">
+      <span id="studio-version" class="studio-badge"></span>
+      <span id="studio-save-state" class="studio-save-state" aria-live="polite"></span>
+      <span class="studio-spacer"></span>
+      <button id="studio-run" type="button" hidden>Run</button>
+      <div class="studio-menu-wrap"><button id="studio-export" type="button" aria-haspopup="menu" aria-expanded="false">Export</button>
+        <div id="studio-export-menu" class="studio-menu" role="menu" hidden></div></div>
+      <button id="studio-history" type="button">History</button>
+      <button id="studio-copy" type="button">Copy link</button>
+      <button id="studio-save" type="button" class="primary">Save</button>
+      <button id="studio-delete" type="button" class="studio-danger" aria-label="Delete artifact">Delete</button>
+    </div>
+    <div id="studio-conflict" class="studio-conflict" role="alert" hidden><p id="studio-conflict-text"></p><div class="studio-actions"><button id="studio-conflict-theirs" type="button">Load their version</button><button id="studio-conflict-mine" type="button">Keep mine and overwrite</button></div></div>
+    <div id="studio-surface" class="studio-surface"></div>
+  </div>
+</section>
+</div>
+</div>
+<dialog id="studio-history-dialog" aria-labelledby="studio-history-heading"><h2 id="studio-history-heading">Version history</h2><ol id="studio-history-list" class="studio-history" reversed></ol><form method="dialog"><button>Close</button></form></dialog>
+<dialog id="studio-delete-dialog"><h2>Delete this artifact?</h2><p>The artifact and its shared storage are removed from the wiki. Version history remains in administrator backups if management is enabled.</p><form method="dialog" class="studio-actions"><button value="cancel">Cancel</button><button value="delete" class="studio-danger">Delete artifact</button></form></dialog>
+<script nonce="{{.CSPNonce}}">{{.MarkedJS}}</script><script nonce="{{.CSPNonce}}">{{.PurifyJS}}</script>
+<script nonce="{{.CSPNonce}}">{{browser "wiki-mermaid.js"}}
+{{browser "wiki-html.js"}}
+{{browser "wiki-markdown.js"}}
+{{browser "artifact-design.js"}}
+{{browser "artifact-runtime.js"}}
+{{browser "artifacts.js"}}</script></body></html>

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
 
 function load(path, stub = false) {
-  let source = execFileSync(process.env.ESBUILD || 'esbuild', [path, '--bundle', '--format=esm', '--external:cloudflare:workers'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  let source = execFileSync(process.env.ESBUILD || 'esbuild', [path, '--bundle', '--format=esm', '--external:cloudflare:workers'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); // the worker embeds artifact runtime libraries (~18 MB)
   if (stub) {
     let replaced = 0;
     source = source.replace(/^import\s*\{\s*DurableObject(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*\}\s*from\s*["']cloudflare:workers["'];?/gm, (_, alias) => {

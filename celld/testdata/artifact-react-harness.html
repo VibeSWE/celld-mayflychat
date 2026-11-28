@@ -1,0 +1,938 @@
+<!doctype html>
+<!--
+  Local manual test harness for Mayfly React artifacts (celld/browser/artifact-react.js).
+
+  Usage:
+    1. Build the artifact libraries to a temporary directory (do not commit them):
+         node celld/artifact-libs/build.mjs /tmp/mayfly-artifact-libs
+    2. Open this file via file:// with ?libs= pointing at that directory:
+         file:///.../celld/testdata/artifact-react-harness.html?libs=/tmp/mayfly-artifact-libs
+       (Or place the built libs in ./artifact-libs relative to this HTML file to use the default.)
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mayfly React Artifact Runtime — Local Harness</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #f4f4f5;
+      color: #18181b;
+      font: 14px/1.5 system-ui, -apple-system, sans-serif;
+    }
+    .harness-header {
+      max-width: 1200px;
+      margin: 0 auto 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .harness-header h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .harness-meta { font-size: 12px; color: #52525b; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .harness-grid {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+      gap: 16px;
+    }
+    .sample-panel {
+      background: #ffffff;
+      border: 1px solid #e4e4e7;
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .sample-panel.wide {
+      grid-column: 1 / -1;
+    }
+    .sample-head {
+      padding: 10px 14px;
+      background: #fafafa;
+      border-bottom: 1px solid #e4e4e7;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .sample-head strong { font-size: 13px; }
+    .sample-status {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e4e4e7;
+      color: #27272a;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .sample-status.ok { background: #dcfce7; color: #166534; }
+    .sample-status.err { background: #fee2e2; color: #991b1b; }
+    .sample-mount { padding: 16px; min-height: 160px; flex: 1 1 auto; }
+    .sample-log {
+      margin: 0;
+      padding: 8px 14px;
+      background: #fafafa;
+      border-top: 1px solid #e4e4e7;
+      font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #52525b;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 110px;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="harness-header">
+    <h1>Mayfly React Artifact Harness</h1>
+    <div id="libs-info" class="harness-meta"></div>
+  </div>
+  <div class="harness-grid">
+    <section class="sample-panel" id="panel-counter">
+      <div class="sample-head">
+        <strong>(a) Counter + Tailwind + Lucide 0.383 + shadcn UI</strong>
+        <span class="sample-status" id="status-counter">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-counter"></div>
+      <pre class="sample-log" id="log-counter"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-chart">
+      <div class="sample-head">
+        <strong>(b) Recharts LineChart</strong>
+        <span class="sample-status" id="status-chart">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-chart"></div>
+      <pre class="sample-log" id="log-chart"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-mathjs">
+      <div class="sample-head">
+        <strong>(c) math.js Evaluate &amp; Symbolic</strong>
+        <span class="sample-status" id="status-mathjs">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-mathjs"></div>
+      <pre class="sample-log" id="log-mathjs"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-lodash">
+      <div class="sample-head">
+        <strong>(d) lodash + lodash/debounce</strong>
+        <span class="sample-status" id="status-lodash">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-lodash"></div>
+      <pre class="sample-log" id="log-lodash"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-d3">
+      <div class="sample-head">
+        <strong>(e) D3 v7 SVG Bars &amp; Axes (d3 + d3-scale + d3-array)</strong>
+        <span class="sample-status" id="status-d3">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-d3"></div>
+      <pre class="sample-log" id="log-d3"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-papaparse">
+      <div class="sample-head">
+        <strong>(f) Papa Parse CSV</strong>
+        <span class="sample-status" id="status-papaparse">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-papaparse"></div>
+      <pre class="sample-log" id="log-papaparse"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-xlsx">
+      <div class="sample-head">
+        <strong>(g) SheetJS (xlsx) Workbook Round-Trip</strong>
+        <span class="sample-status" id="status-xlsx">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-xlsx"></div>
+      <pre class="sample-log" id="log-xlsx"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-chartjs">
+      <div class="sample-head">
+        <strong>(h) Chart.js Bar Chart (chart.js/auto + chart.js)</strong>
+        <span class="sample-status" id="status-chartjs">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-chartjs"></div>
+      <pre class="sample-log" id="log-chartjs"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-tone">
+      <div class="sample-head">
+        <strong>(i) Tone.js Synth &amp; Context</strong>
+        <span class="sample-status" id="status-tone">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-tone"></div>
+      <pre class="sample-log" id="log-tone"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-mammoth">
+      <div class="sample-head">
+        <strong>(j) mammoth Browser API</strong>
+        <span class="sample-status" id="status-mammoth">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-mammoth"></div>
+      <pre class="sample-log" id="log-mammoth"></pre>
+    </section>
+
+    <section class="sample-panel wide" id="panel-plotly">
+      <div class="sample-head">
+        <strong>(k) Plotly Scatter + Heatmap (plotly.js-dist-min)</strong>
+        <span class="sample-status" id="status-plotly">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-plotly"></div>
+      <pre class="sample-log" id="log-plotly"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-three">
+      <div class="sample-head">
+        <strong>(l) Three.js r128 Rotating Cube (WebGLRenderer)</strong>
+        <span class="sample-status" id="status-three">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-three"></div>
+      <pre class="sample-log" id="log-three"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-error">
+      <div class="sample-head">
+        <strong>(m) Deliberate Runtime Error (ErrorBoundary)</strong>
+        <span class="sample-status" id="status-error">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-error"></div>
+      <pre class="sample-log" id="log-error"></pre>
+    </section>
+
+    <section class="sample-panel" id="panel-unsupported">
+      <div class="sample-head">
+        <strong>(n) Unsupported Import Detection</strong>
+        <span class="sample-status" id="status-unsupported">pending</span>
+      </div>
+      <div class="sample-mount" id="mount-unsupported"></div>
+      <pre class="sample-log" id="log-unsupported"></pre>
+    </section>
+  </div>
+
+  <script src="../browser/artifact-react.js"></script>
+  <script>
+    (async () => {
+      'use strict';
+
+      const params = new URLSearchParams(location.search);
+      const rawLibs = params.get('libs') || './artifact-libs';
+      const libsBase = rawLibs.startsWith('file://') || /^https?:\/\//.test(rawLibs)
+        ? rawLibs.replace(/\/+$/, '')
+        : rawLibs.startsWith('/')
+          ? 'file://' + rawLibs.replace(/\/+$/, '')
+          : rawLibs.replace(/\/+$/, '');
+      document.getElementById('libs-info').textContent = 'libs=' + libsBase;
+
+      const consoleErrors = [];
+      window.addEventListener('error', e => consoleErrors.push('window.error: ' + (e.message || String(e))));
+      window.addEventListener('unhandledrejection', e => consoleErrors.push('unhandledrejection: ' + String(e.reason)));
+
+      const loaded = new Map();
+      const loadHistory = [];
+      function loadLibrary(name) {
+        if (loaded.has(name)) return loaded.get(name);
+        loadHistory.push(name);
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = libsBase + '/' + name + '.js';
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error('Failed to load library ' + name + ' from ' + script.src));
+          document.head.appendChild(script);
+        });
+        loaded.set(name, promise);
+        return promise;
+      }
+
+      const SAMPLE_COUNTER = `
+        import React, { useState } from 'react';
+        import { Plus, Minus, RotateCcw, Sparkles } from 'lucide-react';
+        import { Button } from '@/components/ui/button';
+        import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+        import { Badge } from '@/components/ui/badge';
+        import { Progress } from '@/components/ui/progress';
+        import { Switch } from '@/components/ui/switch';
+        import { Label } from '@/components/ui/label';
+        import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+        import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from 'components/ui/select';
+        import { Slider } from '@/components/ui/slider';
+        import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+        import './ignored.css';
+
+        export default function CounterArtifact() {
+          const [count, setCount] = useState(3);
+          const [step, setStep] = useState(1);
+          const [boost, setBoost] = useState(false);
+          const [mode, setMode] = useState('normal');
+          const effectiveStep = boost ? step * 2 : step;
+
+          return (
+            <Card className="w-full">
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-amber-500" />
+                    Interactive Counter
+                  </CardTitle>
+                  <Badge variant={count >= 5 ? 'default' : 'secondary'}>
+                    {mode} · step {effectiveStep}
+                  </Badge>
+                </div>
+                <CardDescription>Tailwind v4 + lucide-react 0.383 + shadcn shims</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between rounded-lg bg-zinc-50 p-4 border border-zinc-200">
+                  <span className="text-sm text-zinc-600">Current value</span>
+                  <span data-testid="counter-value" className="text-3xl font-bold tabular-nums text-zinc-900">
+                    {count}
+                  </span>
+                </div>
+                <Progress value={Math.min(100, Math.max(0, count * 10))} />
+                <Tabs defaultValue="controls">
+                  <TabsList className="grid w-full grid-cols-2">
+                    <TabsTrigger value="controls">Controls</TabsTrigger>
+                    <TabsTrigger value="options">Options</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="controls" className="space-y-3 pt-2">
+                    <div className="flex items-center gap-2">
+                      <Button data-testid="btn-dec" variant="outline" size="sm" onClick={() => setCount(c => c - effectiveStep)}>
+                        <Minus className="h-4 w-4" /> Decrease
+                      </Button>
+                      <Button data-testid="btn-inc" size="sm" onClick={() => setCount(c => c + effectiveStep)}>
+                        <Plus className="h-4 w-4" /> Increase
+                      </Button>
+                      <Button data-testid="btn-reset" variant="ghost" size="icon" aria-label="Reset" onClick={() => setCount(0)}>
+                        <RotateCcw className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </TabsContent>
+                  <TabsContent value="options" className="space-y-3 pt-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="boost-switch">Double step</Label>
+                      <Switch id="boost-switch" checked={boost} onCheckedChange={setBoost} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Step size: {step}</Label>
+                      <Slider value={[step]} min={1} max={5} step={1} onValueChange={v => setStep(v[0])} />
+                    </div>
+                    <Select value={mode} onValueChange={setMode}>
+                      <SelectTrigger><SelectValue placeholder="Choose mode" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="normal">Normal mode</SelectItem>
+                        <SelectItem value="turbo">Turbo mode</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </TabsContent>
+                </Tabs>
+              </CardContent>
+              <CardFooter className="justify-between">
+                <span className="text-xs text-zinc-500">Zero network access</span>
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Button variant="secondary" size="sm">Details</Button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Counter Details</DialogTitle>
+                      <DialogDescription>Count is currently {count} with step {effectiveStep}.</DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                      <Button variant="outline" size="sm" onClick={() => setCount(10)}>Set to 10</Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              </CardFooter>
+            </Card>
+          );
+        }
+      `;
+
+      const SAMPLE_CHART = `
+        import React from 'react';
+        import {
+          LineChart,
+          Line,
+          XAxis,
+          YAxis,
+          CartesianGrid,
+          Tooltip,
+          Legend,
+          ResponsiveContainer,
+        } from 'recharts';
+        import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
+
+        const data = [
+          { month: 'Jan', edits: 42, views: 180 },
+          { month: 'Feb', edits: 58, views: 240 },
+          { month: 'Mar', edits: 75, views: 310 },
+          { month: 'Apr', edits: 64, views: 295 },
+          { month: 'May', edits: 96, views: 420 },
+          { month: 'Jun', edits: 112, views: 510 },
+        ];
+
+        export default function WikiActivityChart() {
+          return (
+            <Card className="w-full">
+              <CardHeader>
+                <CardTitle>Wiki Activity</CardTitle>
+                <CardDescription>Monthly page edits and views rendered with Recharts</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div style={{ width: '100%', height: 220 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" />
+                      <XAxis dataKey="month" stroke="#71717a" fontSize={12} />
+                      <YAxis stroke="#71717a" fontSize={12} />
+                      <Tooltip />
+                      <Legend />
+                      <Line type="monotone" dataKey="views" stroke="#2563eb" strokeWidth={2} isAnimationActive={false} />
+                      <Line type="monotone" dataKey="edits" stroke="#16a34a" strokeWidth={2} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        }
+      `;
+
+      const SAMPLE_MATHJS = `
+        import React from 'react';
+        import * as math from 'mathjs';
+
+        export default function MathSample() {
+          const rows = [
+            ['sqrt(144) + 2^5', String(math.evaluate('sqrt(144) + 2^5'))],
+            ['det([[1, 2], [3, 4]])', String(math.evaluate('det([[1, 2], [3, 4]])'))],
+            ['d/dx (x^3 + 2x)', math.derivative('x^3 + 2*x', 'x').toString()],
+            ['sin(pi / 6)', math.format(math.evaluate('sin(pi / 6)'), { precision: 4 })],
+          ];
+          return (
+            <div className="space-y-2" data-testid="mathjs-ok">
+              {rows.map(([expr, val]) => (
+                <div key={expr} className="flex items-center justify-between rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-mono">
+                  <span className="text-zinc-600">{expr}</span>
+                  <span className="font-semibold text-zinc-900">{val}</span>
+                </div>
+              ))}
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_LODASH = `
+        import React, { useMemo, useState } from 'react';
+        import _ from 'lodash';
+        import debounce from 'lodash/debounce';
+
+        const ITEMS = [
+          { name: 'Alpha', group: 'core', score: 92 },
+          { name: 'Beta', group: 'viz', score: 85 },
+          { name: 'Gamma', group: 'core', score: 97 },
+          { name: 'Delta', group: 'viz', score: 78 },
+        ];
+
+        export default function LodashSample() {
+          const [hits, setHits] = useState(0);
+          const grouped = useMemo(() => _.groupBy(_.orderBy(ITEMS, ['score'], ['desc']), 'group'), []);
+          const debouncedHit = useMemo(() => debounce(() => setHits(h => h + 1), 50), []);
+          const isFn = typeof debounce === 'function' && debounce === _.debounce;
+          return (
+            <div className="space-y-2 text-xs" data-testid="lodash-ok" data-debounce-match={String(isFn)}>
+              <div className="flex items-center justify-between rounded-md bg-zinc-50 border border-zinc-200 px-3 py-2">
+                <span>lodash v{_.VERSION} · debounce submodule: {isFn ? 'matched' : 'mismatch'}</span>
+                <button
+                  type="button"
+                  onClick={debouncedHit}
+                  className="rounded bg-zinc-900 px-2.5 py-1 text-white font-medium cursor-pointer"
+                >
+                  Trigger ({hits})
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {Object.entries(grouped).map(([k, list]) => (
+                  <div key={k} className="rounded border border-zinc-200 p-2">
+                    <div className="font-semibold text-zinc-700 mb-1">{_.startCase(k)}</div>
+                    {list.map(item => (
+                      <div key={item.name} className="flex justify-between text-zinc-600">
+                        <span>{item.name}</span>
+                        <span className="font-mono">{item.score}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_D3 = `
+        import React, { useEffect, useRef } from 'react';
+        import * as d3 from 'd3';
+        import { scaleLinear } from 'd3-scale';
+        import { max } from 'd3-array';
+
+        const DATA = [
+          { label: 'Mon', v: 24 },
+          { label: 'Tue', v: 41 },
+          { label: 'Wed', v: 35 },
+          { label: 'Thu', v: 58 },
+          { label: 'Fri', v: 49 },
+        ];
+
+        export default function D3Sample() {
+          const svgRef = useRef(null);
+          useEffect(() => {
+            const el = svgRef.current;
+            if (!el) return;
+            const w = 420, h = 170, m = { top: 12, right: 16, bottom: 26, left: 32 };
+            const svg = d3.select(el);
+            svg.selectAll('*').remove();
+
+            const x = d3.scaleBand()
+              .domain(DATA.map(d => d.label))
+              .range([m.left, w - m.right])
+              .padding(0.28);
+            const y = scaleLinear()
+              .domain([0, max(DATA, d => d.v) || 1])
+              .nice()
+              .range([h - m.bottom, m.top]);
+
+            svg.append('g')
+              .selectAll('rect')
+              .data(DATA)
+              .join('rect')
+              .attr('x', d => x(d.label))
+              .attr('y', d => y(d.v))
+              .attr('width', x.bandwidth())
+              .attr('height', d => y(0) - y(d.v))
+              .attr('rx', 4)
+              .attr('fill', '#2563eb');
+
+            svg.append('g')
+              .attr('transform', 'translate(0,' + (h - m.bottom) + ')')
+              .call(d3.axisBottom(x));
+
+            svg.append('g')
+              .attr('transform', 'translate(' + m.left + ',0)')
+              .call(d3.axisLeft(y).ticks(4));
+          }, []);
+
+          return (
+            <div data-testid="d3-ok">
+              <svg ref={svgRef} viewBox="0 0 420 170" className="w-full h-44" />
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_PAPAPARSE = `
+        import React from 'react';
+        import Papa from 'papaparse';
+
+        const CSV = 'city,temp_c,humidity\\nAustin,29.5,58\\nDenver,18.2,34\\nSeattle,15.8,79';
+
+        export default function PapaSample() {
+          const parsed = Papa.parse(CSV, { header: true, dynamicTyping: true });
+          return (
+            <div className="space-y-2 text-xs" data-testid="papaparse-ok" data-rows={parsed.data.length}>
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-zinc-200 text-zinc-500">
+                    <th className="py-1">City</th>
+                    <th className="py-1 text-right">Temp (C)</th>
+                    <th className="py-1 text-right">Humidity (%)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsed.data.map(row => (
+                    <tr key={row.city} className="border-b border-zinc-100">
+                      <td className="py-1.5 font-medium">{row.city}</td>
+                      <td className="py-1.5 text-right font-mono">{row.temp_c}</td>
+                      <td className="py-1.5 text-right font-mono">{row.humidity}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="text-zinc-500">Parsed {parsed.data.length} rows, {parsed.errors.length} errors</div>
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_XLSX = `
+        import React, { useMemo } from 'react';
+        import * as XLSX from 'xlsx';
+
+        export default function XlsxSample() {
+          const summary = useMemo(() => {
+            const input = [
+              { item: 'Notebook', qty: 4, price: 6.5 },
+              { item: 'Pen', qty: 12, price: 1.25 },
+              { item: 'Folder', qty: 6, price: 2.0 },
+            ];
+            const sheet = XLSX.utils.json_to_sheet(input);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, sheet, 'Inventory');
+            const arr = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+            const wb2 = XLSX.read(arr, { type: 'array' });
+            const sheetName = wb2.SheetNames[0];
+            const roundTrip = XLSX.utils.sheet_to_json(wb2.Sheets[sheetName]);
+            return { byteLength: arr.byteLength, sheetName, roundTrip };
+          }, []);
+
+          return (
+            <div className="space-y-2 text-xs" data-testid="xlsx-ok" data-bytes={summary.byteLength} data-rows={summary.roundTrip.length}>
+              <div className="rounded bg-zinc-50 border border-zinc-200 px-3 py-2 font-mono">
+                Sheet "{summary.sheetName}" · wrote &amp; read back {summary.byteLength} bytes ({summary.roundTrip.length} rows)
+              </div>
+              <div className="space-y-1">
+                {summary.roundTrip.map(r => (
+                  <div key={r.item} className="flex justify-between px-1 text-zinc-700">
+                    <span>{r.item}</span>
+                    <span className="font-mono">{r.qty} × \${r.price}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_CHARTJS = `
+        import React, { useEffect, useRef } from 'react';
+        import Chart from 'chart.js/auto';
+        import { Chart as ChartNamed } from 'chart.js';
+
+        export default function ChartJsSample() {
+          const canvasRef = useRef(null);
+          const sameCtor = typeof Chart === 'function' && Chart === ChartNamed;
+          useEffect(() => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const instance = new Chart(canvas, {
+              type: 'bar',
+              data: {
+                labels: ['Q1', 'Q2', 'Q3', 'Q4'],
+                datasets: [{
+                  label: 'Revenue ($k)',
+                  data: [38, 52, 64, 81],
+                  backgroundColor: ['#3b82f6', '#2563eb', '#1d4ed8', '#1e40af'],
+                  borderRadius: 4,
+                }],
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                plugins: { legend: { display: true, position: 'bottom' } },
+                scales: { y: { beginAtZero: true } },
+              },
+            });
+            return () => instance.destroy();
+          }, []);
+
+          return (
+            <div className="space-y-1" data-testid="chartjs-ok" data-same-ctor={String(sameCtor)}>
+              <div style={{ position: 'relative', height: 180 }}>
+                <canvas ref={canvasRef} />
+              </div>
+              <div className="text-xs text-zinc-500">default &amp; named Chart match: {String(sameCtor)}</div>
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_TONE = `
+        import React, { useEffect, useState } from 'react';
+        import * as Tone from 'tone';
+
+        export default function ToneSample() {
+          const [info, setInfo] = useState(null);
+          useEffect(() => {
+            const synth = new Tone.Synth();
+            const ctx = Tone.context;
+            setInfo({
+              synthName: synth.name,
+              hasContext: Boolean(ctx),
+              contextState: ctx ? ctx.state : 'missing',
+              sampleRate: ctx ? ctx.sampleRate : 0,
+            });
+            return () => synth.dispose();
+          }, []);
+
+          return (
+            <div className="space-y-1 text-xs font-mono" data-testid="tone-ok" data-has-context={String(Boolean(info && info.hasContext))}>
+              {info ? (
+                <div className="rounded bg-zinc-50 border border-zinc-200 p-3 space-y-1">
+                  <div>synth: <strong>{info.synthName}</strong></div>
+                  <div>Tone.context exists: <strong>{String(info.hasContext)}</strong></div>
+                  <div>state: {info.contextState} · sampleRate: {info.sampleRate} Hz</div>
+                </div>
+              ) : (
+                <div>Initializing Tone.Synth...</div>
+              )}
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_MAMMOTH = `
+        import React from 'react';
+        import mammoth from 'mammoth';
+
+        export default function MammothSample() {
+          const hasConvert = typeof mammoth.convertToHtml === 'function';
+          const hasRawText = typeof mammoth.extractRawText === 'function';
+          return (
+            <div className="space-y-1 text-xs font-mono" data-testid="mammoth-ok" data-convert={String(hasConvert)}>
+              <div className="rounded bg-zinc-50 border border-zinc-200 p-3 space-y-1">
+                <div>mammoth.convertToHtml: <strong>{typeof mammoth.convertToHtml}</strong></div>
+                <div>mammoth.extractRawText: <strong>{typeof mammoth.extractRawText}</strong></div>
+                <div>keys: {Object.keys(mammoth).join(', ')}</div>
+              </div>
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_PLOTLY = `
+        import React, { useEffect, useRef } from 'react';
+        import Plotly from 'plotly.js-dist-min';
+
+        export default function PlotlySample() {
+          const scatterRef = useRef(null);
+          const heatRef = useRef(null);
+
+          useEffect(() => {
+            const sEl = scatterRef.current;
+            const hEl = heatRef.current;
+            if (!sEl || !hEl) return;
+
+            Plotly.newPlot(
+              sEl,
+              [{
+                type: 'scatter',
+                mode: 'lines+markers',
+                x: [1, 2, 3, 4, 5],
+                y: [10, 18, 14, 27, 33],
+                marker: { color: '#2563eb', size: 7 },
+                line: { color: '#2563eb' },
+              }],
+              {
+                title: { text: 'Scatter', font: { size: 12 } },
+                margin: { t: 28, r: 12, b: 28, l: 32 },
+                height: 190,
+              },
+              { displayModeBar: false, staticPlot: false }
+            );
+
+            Plotly.newPlot(
+              hEl,
+              [{
+                type: 'heatmap',
+                z: [[1, 15, 30], [20, 4, 48], [32, 42, 12]],
+                x: ['A', 'B', 'C'],
+                y: ['R1', 'R2', 'R3'],
+                colorscale: 'Viridis',
+              }],
+              {
+                title: { text: 'Heatmap', font: { size: 12 } },
+                margin: { t: 28, r: 12, b: 28, l: 32 },
+                height: 190,
+              },
+              { displayModeBar: false, staticPlot: false }
+            );
+
+            return () => {
+              Plotly.purge(sEl);
+              Plotly.purge(hEl);
+            };
+          }, []);
+
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="plotly-ok">
+              <div ref={scatterRef} className="w-full" />
+              <div ref={heatRef} className="w-full" />
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_THREE = `
+        import React, { useEffect, useRef, useState } from 'react';
+        import THREE from 'three';
+
+        export default function ThreeSample() {
+          const hostRef = useRef(null);
+          const [status, setStatus] = useState('initializing');
+
+          useEffect(() => {
+            const host = hostRef.current;
+            if (!host) return;
+            let renderer;
+            let rafId = 0;
+            try {
+              const width = 320;
+              const height = 180;
+              const scene = new THREE.Scene();
+              scene.background = new THREE.Color(0xf4f4f5);
+              const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+              camera.position.z = 3.2;
+
+              renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+              renderer.setSize(width, height);
+              host.replaceChildren(renderer.domElement);
+
+              const geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
+              const material = new THREE.MeshNormalMaterial();
+              const cube = new THREE.Mesh(geometry, material);
+              cube.rotation.set(0.55, 0.75, 0);
+              scene.add(cube);
+
+              const renderFrame = () => {
+                cube.rotation.x += 0.015;
+                cube.rotation.y += 0.02;
+                renderer.render(scene, camera);
+                rafId = requestAnimationFrame(renderFrame);
+              };
+              renderFrame();
+              setStatus('webgl r' + THREE.REVISION);
+            } catch (err) {
+              setStatus('webgl unavailable: ' + (err && err.message ? err.message : String(err)));
+            }
+            return () => {
+              if (rafId) cancelAnimationFrame(rafId);
+              if (renderer) renderer.dispose();
+            };
+          }, []);
+
+          return (
+            <div className="space-y-2" data-testid="three-ok" data-three-status={status}>
+              <div ref={hostRef} className="flex justify-center" />
+              <div className="text-xs font-mono text-zinc-600 text-center">Three.js: {status}</div>
+            </div>
+          );
+        }
+      `;
+
+      const SAMPLE_ERROR = `
+        import React from 'react';
+        export default function BrokenArtifact() {
+          throw new Error('Intentional runtime failure in BrokenArtifact');
+        }
+      `;
+
+      const SAMPLE_UNSUPPORTED = `
+        // import fake from 'commented-out-pkg';
+        /* import alsoFake from 'block-commented-pkg'; */
+        import React from 'react';
+        import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
+        import * as tf from '@tensorflow/tfjs';
+        import axios from 'axios';
+        import fp from 'lodash/fp';
+        export default function BadImports() {
+          return <div>{String(OrbitControls)}{String(tf)}{String(axios)}{String(fp)}</div>;
+        }
+      `;
+
+      const results = (window.__harnessResults = {
+        done: false,
+        consoleErrors,
+        loadHistory,
+        samples: {},
+        detectChecks: {},
+      });
+
+      const rt = window.mayflyReactRuntime;
+      results.detectChecks = {
+        counter: rt.detect(SAMPLE_COUNTER),
+        chart: rt.detect(SAMPLE_CHART),
+        unsupported: rt.detect(SAMPLE_UNSUPPORTED),
+        aliases: rt.detect(
+          "import debounce from 'lodash/debounce';\n" +
+          "import { scaleLinear } from 'd3-scale';\n" +
+          "import { max } from 'd3-array';\n" +
+          "import { line } from 'd3-shape';\n" +
+          "import * as XLSX from 'sheetjs';\n" +
+          "import Chart from 'chart.js/auto';\n" +
+          "import { Chart as C2 } from 'chart.js';\n" +
+          "import Plotly from 'plotly.js-dist-min';\n" +
+          "import THREE from 'three';\n"
+        ),
+        commentsAndRequire: rt.detect(
+          "// import x from 'nope1'\n" +
+          "/* import y from 'nope2' */\n" +
+          "const s = \"require('nope3')\";\n" +
+          "const t = `\\nimport z from 'nope4'\\n`;\n" +
+          "import './style.css';\n" +
+          "export { Plus } from 'lucide-react';\n" +
+          "const rc = require('recharts');\n" +
+          "export default function A() { return <p>Don't break</p>; }\n"
+        ),
+      };
+
+      async function runSample(id, source, expectThrow) {
+        const mount = document.getElementById('mount-' + id);
+        const statusEl = document.getElementById('status-' + id);
+        const logEl = document.getElementById('log-' + id);
+        const logs = [];
+        const report = (kind, message) => {
+          logs.push({ kind, message });
+          logEl.textContent = logs.map(l => '[' + l.kind + '] ' + l.message).join('\n');
+        };
+        const entry = { logs, threw: null, detected: rt.detect(source) };
+        results.samples[id] = entry;
+        try {
+          await rt.run(source, { loadLibrary, report, root: mount });
+          statusEl.textContent = expectThrow ? 'unexpected ok' : 'ok';
+          statusEl.classList.add(expectThrow ? 'err' : 'ok');
+        } catch (err) {
+          entry.threw = err && err.message ? err.message : String(err);
+          statusEl.textContent = expectThrow ? 'caught expected error' : 'error';
+          statusEl.classList.add(expectThrow ? 'ok' : 'err');
+        }
+      }
+
+      const ALL_SAMPLES = [
+        ['counter', SAMPLE_COUNTER, false],
+        ['chart', SAMPLE_CHART, false],
+        ['mathjs', SAMPLE_MATHJS, false],
+        ['lodash', SAMPLE_LODASH, false],
+        ['d3', SAMPLE_D3, false],
+        ['papaparse', SAMPLE_PAPAPARSE, false],
+        ['xlsx', SAMPLE_XLSX, false],
+        ['chartjs', SAMPLE_CHARTJS, false],
+        ['tone', SAMPLE_TONE, false],
+        ['mammoth', SAMPLE_MAMMOTH, false],
+        ['plotly', SAMPLE_PLOTLY, false],
+        ['three', SAMPLE_THREE, false],
+        ['error', SAMPLE_ERROR, false],
+        ['unsupported', SAMPLE_UNSUPPORTED, true],
+      ];
+
+      const onlyParam = params.get('only');
+      const selected = onlyParam
+        ? ALL_SAMPLES.filter(([id]) => onlyParam.split(',').includes(id))
+        : ALL_SAMPLES;
+
+      for (const [id, source, expectThrow] of selected) {
+        await runSample(id, source, expectThrow);
+      }
+      results.done = true;
+    })();
+  </script>
+</body>
+</html>

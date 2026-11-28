@@ -7,6 +7,9 @@ WIKI_ENABLED=0
 WIKI_BOOK_LAYOUT_ENABLED=0
 JEV_WIKI_SEARCH_ENABLED=0
 AI_SUMMARY_ENABLED=0
+# Artifact window.claude.complete calls go to this proxy (unset = disabled):
+# ARTIFACT_AI_PROXY_URL=https://ai-proxy.example.com/complete
+# ARTIFACT_AI_PROXY_TOKEN=private-token
 # Mercury uses a Chat Completions base URL (include /v1, omit /chat/completions).
 # MERCURY_BASE_URL=https://api.inceptionlabs.ai/v1
 # MERCURY_API_KEY=your-api-key

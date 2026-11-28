@@ -11,5 +11,8 @@ mermaid.initialize({
   maxEdges: 100,
   flowchart: { htmlLabels: false },
   theme: 'default',
+  // Mermaid 12 defaults to ELK and a new look; keep existing diagrams unchanged.
+  layout: 'dagre',
+  look: 'classic',
 });
 window.mayflyMermaid = mermaid;

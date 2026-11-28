@@ -9,8 +9,10 @@ import { SummaryLimiter, summaryClip, summaryLimits, summaryRequest, summarySett
 import { deadlines } from './management-core';
 import { ResourceLifecycle, type LifecycleEnv } from './management-lifecycle';
 import { WikiExporter } from './wiki-export';
+import { WikiArtifacts, clearArtifacts, ensureArtifactSchema } from './artifacts';
+import { ArtifactAI, type ArtifactAIEnv } from './artifact-ai';
 
-export interface WikiEnv extends WikiSettingsEnv, SummaryEnv, LifecycleEnv {
+export interface WikiEnv extends WikiSettingsEnv, SummaryEnv, LifecycleEnv, ArtifactAIEnv {
   WIKIS: DurableObjectNamespace<Wiki>;
   WIKI_CREATION: DurableObjectNamespace<WikiCreationGate>;
   WIKI_FILES?: R2Bucket;
@@ -46,12 +48,19 @@ export class Wiki extends DurableObject<WikiEnv> {
   private summaries = new SummaryLimiter();
   private exporter: WikiExporter;
   private lifecycle: ResourceLifecycle;
+  private artifacts: WikiArtifacts;
+  private ai: ArtifactAI;
   constructor(ctx: DurableObjectState, env: WikiEnv) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.lifecycle = new ResourceLifecycle(ctx, env, 'wiki', {busy: () => this.uploads > 0, changed: () => this.cache.clear()});
     this.exporter = new WikiExporter(this.sql, () => this.meta(), () => this.env.WIKI_FILES);
     this.initialized = !!this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='wiki'").toArray().length;
+    // Artifact tables arrived after wikis; add them to existing databases.
+    if (this.initialized) ensureArtifactSchema(this.sql);
+    this.artifacts = new WikiArtifacts({ sql: this.sql, transaction: fn => this.ctx.storage.transactionSync(fn), charge: bytes => this.charge(bytes),
+      activity: () => this.lifecycle.activity(), complete: input => this.ai.complete(input) });
+    this.ai = new ArtifactAI(env, () => this.meta().id);
   }
   private meta(): Meta {
     this.lifecycle.assertAvailable();
@@ -160,6 +169,7 @@ export class Wiki extends DurableObject<WikiEnv> {
       this.sql.exec('CREATE TABLE comments(id TEXT PRIMARY KEY,page_id TEXT NOT NULL,parent_id TEXT,body TEXT NOT NULL,author TEXT NOT NULL,anchor TEXT NOT NULL,revision INTEGER NOT NULL,resolved INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,seq INTEGER NOT NULL)');
       this.sql.exec('CREATE INDEX page_comments ON comments(page_id,seq)');
       this.sql.exec('CREATE TABLE attachments(id TEXT PRIMARY KEY,key TEXT NOT NULL,name TEXT NOT NULL,type TEXT NOT NULL,size INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL)');
+      ensureArtifactSchema(this.sql);
       this.sql.exec('INSERT INTO wiki VALUES (1,?,?,?,0,0,0,0)', wikiID, title, auth);
       this.lifecycle.create(wikiID);
     });
@@ -205,6 +215,11 @@ export class Wiki extends DurableObject<WikiEnv> {
     const exportMatch = /^\/export\/([a-f0-9-]{36})$/.exec(path);
     if (exportMatch && get) return this.exporter.status(exportMatch[1]);
     if (exportMatch && request.method === 'DELETE') return this.exporter.cancel(exportMatch[1]);
+    if (path === '/artifacts' || path.startsWith('/artifacts/')) {
+      const response = await this.artifacts.route(request, path, () => { this.authorize(hash); });
+      if (response) return response;
+      throw notFound();
+    }
     if (path === '/links' || path.startsWith('/links/')) return spaceLinks(request, path, 'wiki', this.sql, () => { this.authorize(hash); }, () => this.lifecycle.assertAvailable());
     if (!path && get) {
       const managed = this.lifecycle.record();
@@ -243,6 +258,7 @@ export class Wiki extends DurableObject<WikiEnv> {
       this.ctx.storage.transactionSync(() => {
         for (const table of ['wiki_search', 'chunks', 'pages', 'revisions', 'comments', 'changes']) this.sql.exec(`DELETE FROM ${table}`);
         clearSpaceLinks(this.sql);
+        clearArtifacts(this.sql);
         this.sql.exec("UPDATE attachments SET status='delete'");
         this.sql.exec('UPDATE wiki SET deleted=1,bytes=0,version=version+1 WHERE singleton=1');
         this.cache.clear();
@@ -546,6 +562,12 @@ function wikiShell(wikiID: string, env: WikiEnv) {
   if (wikiID) response.headers.set('Content-Security-Policy', response.headers.get('Content-Security-Policy')!.replace("form-action 'none'", "form-action 'self'; frame-src 'self'"));
   return response;
 }
+function artifactShell(wikiID: string, env: WikiEnv) {
+  const response = render('artifacts', { WikiID: wikiID });
+  // Artifacts run only in the sandboxed runtime frame served by this origin.
+  response.headers.set('Content-Security-Policy', response.headers.get('Content-Security-Policy')!.replace("frame-ancestors 'none'", "frame-src 'self'; frame-ancestors 'none'"));
+  return response;
+}
 export async function wikiRoute(request: Request, env: WikiEnv): Promise<Response | undefined> {
   const url = new URL(request.url), path = url.pathname;
   if (path !== '/wiki' && !path.startsWith('/wiki/') && !path.startsWith('/w/')) return;
@@ -562,6 +584,8 @@ export async function wikiRoute(request: Request, env: WikiEnv): Promise<Respons
   }
   const match = /^\/w\/([^/]+)(\/.*)?$/.exec(path);
   if (!match || !canonicalID(match[1])) throw notFound();
+  // The studio shell is static markup; artifact data still requires the bearer.
+  if (/^\/artifacts\/?$/.test(match[2] ?? '') && get && !request.headers.has('Authorization') && acceptsHTML(request.headers.get('Accept') || '')) return artifactShell(match[1], env);
   if ((!match[2] || match[2] === '/') && get) {
     if (acceptsHTML(request.headers.get('Accept') || '')) return wikiShell(match[1], env);
     if (!request.headers.has('Authorization')) return plain(`Mayfly Wiki\n\nThe complete URL fragment is the access capability. This shell contains no wiki content.\nDownload ${url.origin}/static/wiki.mjs and inspect it, then run:\nnode wiki.mjs read 'FULL_WIKI_URL'\n\nDownload and inspect ${url.origin}/static/spaces.mjs to find or create linked chats:\nnode spaces.mjs links 'FULL_WIKI_URL'\nnode spaces.mjs chat 'FULL_WIKI_URL'\nLinking shares access with everyone holding either complete URL.\n\nAPI and key derivation: ${url.origin}/docs/wiki.md\nPlaintext wiki; anyone holding the full URL can read, edit and delete it.\n`);
