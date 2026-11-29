@@ -7,14 +7,14 @@ runtime.
 | File | Library | Version | Source | License |
 | --- | --- | --- | --- | --- |
 | `marked.umd.js`, `marked.LICENSE` | [Marked](https://github.com/markedjs/marked) | 18.0.12 | `package/lib/marked.umd.js` and `package/LICENSE` from https://registry.npmjs.org/marked/-/marked-18.0.12.tgz | MIT |
-| `purify.js`, `DOMPurify.LICENSE` | [DOMPurify](https://github.com/cure53/DOMPurify) | 3.4.15 | `dist/purify.js` and `LICENSE` at tag 3.4.15 (identical to the npm tarball) | Apache-2.0 |
+| `purify.js`, `DOMPurify.LICENSE` | [DOMPurify](https://github.com/cure53/DOMPurify) | 3.4.18 | `package/dist/purify.js` and `package/LICENSE` from https://registry.npmjs.org/dompurify/-/dompurify-3.4.18.tgz | Apache-2.0 |
 
 SHA-256 of the vendored files:
 
 ```
 fa0cfbf0181339312eaa3709b577ad698fc21a9baa42d580a3fd1f267b19b4a8  marked.umd.js
 8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c  marked.LICENSE
-979b6c28df92881a36009de0bda1e866bee043ad69d36e54509e7210723d9af4  purify.js
+cac62f2012e9727b99287dfc355a25e843667356754a1a01c008c1fb9e001c9f  purify.js
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  DOMPurify.LICENSE
 ```
 

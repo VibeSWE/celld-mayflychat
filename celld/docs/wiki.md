@@ -127,6 +127,9 @@ Diagram source remains available under **Diagram source**. Invalid or oversized
 diagrams show their source with an error message. Up to ten diagrams per page
 render, with an 8 KiB source limit each. Rendering runs locally in the browser;
 the generated SVG is displayed as an image and is never inserted as page markup.
+Mermaid 12 targets Safari 17.4 or newer and current Chrome, Edge and Firefox;
+older browsers may not render diagrams, but **Diagram source** stays available.
+Diagrams keep Mermaid's classic dagre layout and look.
 Raw HTML stays as text. To render HTML intentionally, use an `html` or `htm`
 code fence and select **Preview HTML** in the saved page or editor preview.
 The source stays available under **HTML source**. The preview is limited to
@@ -706,3 +709,11 @@ contexts. Functional tests check useful-page candidate recall, exact titles,
 aliases and filters against real SQLite. These checks do not measure live Jev
 ranking quality. Use the judgments as a starting point for a deployment-specific
 ranking evaluation before relying on model scores.
+
+## Artifacts
+
+Each wiki can also hold versioned wireframes, sandboxed interactive HTML and React apps
+and Markdown documents. Open **Artifacts** in the wiki header, or use the
+`wiki.mjs artifact-*` commands. See [artifacts](artifacts.md) for the design
+schema, HTTP API, runtime storage API, security model and Claude Artifacts
+compatibility notes.

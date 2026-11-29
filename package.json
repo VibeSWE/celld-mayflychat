@@ -16,7 +16,9 @@
     "dev": "CELLD_FETCH_TIMEOUT_S=86500 CELLD_HANDLER_BUDGET_S=86500 celld dev .",
     "predeploy": "npm run generate && tsc",
     "deploy": "celld deploy .",
-    "test": "npm run check && node celld/check.mjs && npm run test:settings && npm run test:policy && npm run test:moderation && npm run test:tagging && npm run test:reports && npm run test:wiki && npm run test:wiki:e2e && npm run test:html:preview:e2e && npm run test:spaces && npm run test:spaces:e2e && npm run test:chat:scroll:e2e && npm run test:summaries && npm run test:summaries:e2e && npm run test:deployment && npm run test:fleet:config && npm run test:management",
+    "test": "npm run check && node celld/check.mjs && npm run test:settings && npm run test:policy && npm run test:moderation && npm run test:tagging && npm run test:reports && npm run test:wiki && npm run test:wiki:e2e && npm run test:html:preview:e2e && npm run test:artifacts && npm run test:artifacts:e2e && npm run test:spaces && npm run test:spaces:e2e && npm run test:chat:scroll:e2e && npm run test:summaries && npm run test:summaries:e2e && npm run test:deployment && npm run test:fleet:config && npm run test:management",
+    "test:artifacts": "node --test celld/artifacts.test.mjs",
+    "test:artifacts:e2e": "node --test --test-concurrency=1 celld/artifacts-e2e.test.mjs celld/artifacts-egress-e2e.test.mjs",
     "test:spaces": "node --test --test-concurrency=1 celld/spaces.test.mjs",
     "test:spaces:e2e": "node --test celld/spaces-e2e.test.mjs",
     "test:chat:scroll:e2e": "node --test celld/chat-scroll-e2e.test.mjs",
@@ -56,8 +58,26 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260917.1",
+    "@tailwindcss/browser": "4.3.5",
+    "chart.js": "4.6.1",
+    "d3": "7.9.2",
     "esbuild": "0.28.2",
-    "mermaid": "11.17.2",
-    "typescript": "7.0.2"
+    "lodash": "4.18.1",
+    "lucide-react": "0.383.0",
+    "mammoth": "1.13.0",
+    "mathjs": "15.2.0",
+    "mermaid": "12.3.0",
+    "papaparse": "5.7.1",
+    "plotly.js-dist-min": "4.3.0",
+    "preact": "11.2.0",
+    "recharts": "3.10.1",
+    "sucrase": "3.35.1",
+    "three": "0.128.0",
+    "tone": "15.5.67",
+    "typescript": "7.0.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "overrides": {
+    "dompurify": "3.4.18"
   }
 }

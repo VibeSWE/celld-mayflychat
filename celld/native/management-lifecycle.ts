@@ -1,5 +1,6 @@
 import { b64, unb64, HTTPError, json } from './protocol';
 import { bodyJSON } from './wiki-core';
+import { artifactTables, ensureArtifactSchema } from './artifacts';
 import { auditDays, deadlines, defaults, policyInput, type ManagementSettings, type Receipt, type ResourceKind, type ResourceRecord } from './management-core';
 import { archiveStore, encodeJSON, putVerified, readVerified, sha256, type ArchiveEnv, type ArchiveStore } from './management-storage';
 
@@ -8,7 +9,7 @@ type ObjectEntry = {key: string; size: number; sha256: string; table?: string; r
 // backoff counts consecutive failed runs; record.attempts keeps the operation's total failures.
 type Job = {action: 'archive' | 'archive-delete' | 'delete' | 'restore'; actor: string; id: string; at: number; stage: string; table: number; cursor: number; index: number; source: ResourceRecord; receipt?: Receipt; backoff?: number};
 type Manifest = {format: 'mayfly-backup'; version: 1; schema_version: 1; archive_id: string; created_at: number; resource: ResourceRecord; tables: string[]; objects: ObjectEntry[]};
-const tables = {chat:['channel','events','linked_spaces'], wiki:['wiki','pages','revisions','comments','changes','attachments','linked_spaces','chunks','wiki_search']};
+const tables = {chat:['channel','events','linked_spaces'], wiki:['wiki','pages','revisions','comments','changes','attachments','linked_spaces','chunks','wiki_search','artifacts','artifact_versions','artifact_content','artifact_storage']};
 const linkSchema = 'CREATE TABLE IF NOT EXISTS linked_spaces(id TEXT PRIMARY KEY,kind TEXT NOT NULL,title TEXT NOT NULL,nonce TEXT NOT NULL,ct TEXT NOT NULL,created_at TEXT NOT NULL)';
 const pack = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).map(([k,v]) => [k,v instanceof ArrayBuffer ? {blob:b64(new Uint8Array(v))} : v]));
 const unpack = (v: unknown): SqlStorageValue => v !== null && typeof v === 'object' && 'blob' in v && typeof v.blob === 'string' ? unb64(v.blob)!.buffer as ArrayBuffer : v as SqlStorageValue;
@@ -173,9 +174,11 @@ export class ResourceLifecycle {
     const where = table === 'attachments' ? " AND status='ready'" : '';
     // Read sizes first for large text tables. Keep chunks below 2 MiB while
     // packing short revisions efficiently, without materializing an entire wiki.
+    // Artifact content chunks and storage values can each be up to 1 MiB.
+    const large: Record<string, string> = { pages: 'markdown', revisions: 'snapshot', artifact_content: 'data', artifact_storage: 'value' };
     let count=128;
-    if (['pages','revisions'].includes(table)) {
-      const sizes=this.sql.exec<{size:number}>(`SELECT length(CAST(${table === 'pages' ? 'markdown' : 'snapshot'} AS BLOB))+4096 size FROM ${table} WHERE rowid>? ORDER BY rowid LIMIT 128`,after).toArray();
+    if (Object.hasOwn(large, table)) {
+      const sizes=this.sql.exec<{size:number}>(`SELECT length(CAST(${large[table]} AS BLOB))+4096 size FROM ${table} WHERE rowid>? ORDER BY rowid LIMIT 128`,after).toArray();
       let bytes=0;count=0;for(const row of sizes){if(count && bytes+row.size>2*1024*1024)break;bytes+=row.size;count++;}
     }
     const rows = this.sql.exec<Record<string, SqlStorageValue>>(`SELECT rowid AS __rowid,* FROM ${table} WHERE rowid>?${where} ORDER BY rowid LIMIT ?`,after,count).toArray();
@@ -310,6 +313,7 @@ export class ResourceLifecycle {
         else {
           this.ctx.storage.transactionSync(()=>this.clearContent());
           if (manifest.tables.includes('linked_spaces')) this.sql.exec(linkSchema);
+          if (manifest.tables.some(t=>artifactTables.includes(t))) ensureArtifactSchema(this.sql);
           job.stage='restore-write'; job.index=0;
         }
       } else if (job.stage === 'restore-write') {

@@ -61,6 +61,16 @@ Run `npm run test:spaces` and
 `CHROME_BIN=/path/to/chrome npm run test:spaces:e2e` for functional and browser
 coverage of paired creation, navigation and retry recovery.
 
+Wikis also hold [artifacts](celld/docs/artifacts.md): versioned wireframes
+with a canvas editor and clickable prototypes, interactive HTML and React apps
+(Preact and Tailwind, plus the libraries claude.ai artifacts can import:
+lucide-react, recharts, D3, Plotly, Three.js, Chart.js, math.js, lodash,
+SheetJS, Papa Parse, Tone and mammoth, and shadcn-style components)
+that run in a sandbox without network APIs with shared/personal storage and optional
+`window.claude.complete` through an operator AI proxy, and Markdown documents.
+Agents publish them with `wiki.mjs artifact-publish`; compatibility with Claude
+Artifacts is documented there.
+
 Optional [streaming AI summaries](celld/docs/summaries.md) use Mercury 2.5 for
 plaintext chats, saved wiki pages and bounded wiki overviews. Header buttons
 show live text, coverage and saved source links. Enable with

@@ -32,6 +32,13 @@ test('managed resources: OIDC, policy, full backup, deletion, restart, and resto
   const comment=(await wiki.request('/pages/'+p.id+'/comments',post({body:'Thread retained',author:'author'}))).body;
   await wiki.request('/comments/'+comment.id,post({resolved:true},'PATCH',1));
   const attachment=await wiki.request('/attachments',{method:'POST',headers:{'Content-Type':'text/plain','X-Filename':'note.txt'},body:'all attachment bytes'});assert.equal(attachment.status,201,JSON.stringify(attachment.body));
+  // Artifacts: multi-chunk content (> 2 MiB, multi-byte), history, storage and a deleted one.
+  const bigArtifact='<!doctype html><p>'+'é🙂x'.repeat(400000)+'</p>';
+  const art=(await wiki.request('/artifacts',post({type:'html',title:'Backed up app',content:bigArtifact}))).body;assert.equal(art.version,1);
+  await wiki.request('/artifacts/'+art.id,post({title:'Backed up app v2'},'PUT',1));
+  await wiki.request('/artifacts/'+art.id+'/storage/votes',post({value:'7'},'PUT'));
+  const goneArt=(await wiki.request('/artifacts',post({type:'markdown',title:'Removed doc',content:'# gone'}))).body;
+  await wiki.request('/artifacts/'+goneArt.id,{method:'DELETE',headers:{'If-Match':'"1"'}});
   const companion=await chat(h);
   await MayflySpaces.link(h.base+'/c/'+companion.id+'#'+companion.key.toString('base64url'),wiki.url);
   const links=(await wiki.request('/links')).body;
@@ -55,6 +62,12 @@ test('managed resources: OIDC, policy, full backup, deletion, restart, and resto
     assert.deepEqual((await wiki.request('/links')).body,links);
     assert.equal((await MayflySpaces.links(wiki.url))[0].id,companion.id);
     assert.equal((await wiki.request('/search?query=Second')).body.results[0].page_id,p.id);
+    assert.ok(manifest.tables.includes('artifact_content'));
+    const restoredArt=(await wiki.request('/artifacts/'+art.id)).body;
+    assert.equal(restoredArt.version,2);assert.equal(restoredArt.title,'Backed up app v2');assert.equal(restoredArt.content,bigArtifact,'chunked artifact content survives backup and restore');
+    assert.equal((await wiki.request('/artifacts/'+art.id+'?version=1')).body.content,bigArtifact);
+    assert.equal((await wiki.request('/artifacts/'+art.id+'/storage/votes')).body.value,'7');
+    assert.equal((await wiki.request('/artifacts/'+goneArt.id)).status,404,'deleted artifacts stay deleted');
   });
   const c=await chat(h);
   const envelope={nonce:randomBytes(12).toString('base64url'),from:'agent',text:'exact retained event'};

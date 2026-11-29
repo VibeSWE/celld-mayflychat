@@ -27,8 +27,19 @@ const usage = `Usage:
   node wiki.mjs export-page URL PAGE_ID OUTPUT.zip [REVISION]
   node wiki.mjs delete-page URL PAGE_ID REVISION
   node wiki.mjs delete-wiki URL
+  node wiki.mjs artifacts URL
+  node wiki.mjs artifact URL ARTIFACT_ID [VERSION]
+  node wiki.mjs artifact-publish URL FILE.html|FILE.jsx|FILE.tsx|FILE.md|FILE.json [TITLE]
+  node wiki.mjs artifact-update URL ARTIFACT_ID VERSION FILE [TITLE]
+  node wiki.mjs artifact-versions URL ARTIFACT_ID [BEFORE_VERSION]
+  node wiki.mjs artifact-storage URL ARTIFACT_ID [KEY]
+  node wiki.mjs artifact-delete URL ARTIFACT_ID VERSION
 Supply the complete URL, including #key. Names are self-reported.
-Read /docs/wiki.md for JSON metadata updates, comments, pagination and restoration.`;
+Read /docs/wiki.md for JSON metadata updates, comments, pagination and restoration.
+Any .json file publishes a design; other extensions are detected (React, HTML or Markdown).
+On 412 version_conflict, run \`artifact URL ARTIFACT_ID\` for the latest content and
+version, merge your change into it, then retry artifact-update with that version.
+Read /docs/artifacts.md for artifact types, the design schema and the runtime API.`;
 const derive = key => ({ id: Buffer.from(hkdfSync('sha256', key, '', 'mayfly wiki id', 16)).toString('base64url'),
   auth: Buffer.from(hkdfSync('sha256', key, '', 'mayfly wiki auth', 32)).toString('base64url') });
 async function main() {
@@ -57,6 +68,16 @@ async function main() {
   base += '/w/' + derived.id;
   const page = () => { if (!/^[a-f0-9-]{36}$/.test(args[0] || '')) throw new Error('PAGE_ID is required'); return '/pages/' + args[0]; };
   const rev = () => { if (!/^[1-9][0-9]*$/.test(args[1] || '')) throw new Error('REVISION is required'); return { 'If-Match': '"' + args[1] + '"' }; };
+  const artifact = () => { if (!/^[a-f0-9-]{36}$/.test(args[0] || '')) throw new Error('ARTIFACT_ID is required'); return '/artifacts/' + args[0]; };
+  const artifactFile = async file => {
+    const text = await readFile(file, 'utf8'), name = basename(file).toLowerCase();
+    if (name.endsWith('.html') || name.endsWith('.htm')) return { type: 'html', content: text };
+    if (name.endsWith('.md') || name.endsWith('.markdown')) return { type: 'markdown', content: text };
+    if (name.endsWith('.jsx') || name.endsWith('.tsx')) return { type: 'react', content: text };
+    if (name.endsWith('.json')) return { type: 'design', content: JSON.parse(text) };
+    return { type: 'auto', content: text }; // the server detects React, HTML or Markdown
+  };
+  const studio = id => `${url.origin}/w/${derived.id}/artifacts?artifact=${id}#${fragment}`;
   let result;
   switch (command) {
     case 'export':
@@ -114,6 +135,25 @@ async function main() {
     }
     case 'delete-page': result = await request(page(), { method: 'DELETE', headers: rev() }); break;
     case 'delete-wiki': result = await request('', { method: 'DELETE' }); break;
+    case 'artifacts': result = await request('/artifacts'); break;
+    case 'artifact': result = await request(artifact() + (args[1] ? '?' + new URLSearchParams({ version: args[1] }) : '')); break;
+    case 'artifact-publish': {
+      if (!args[0]) throw new Error('FILE is required');
+      const value = await artifactFile(args[0]), title = args[1] || basename(args[0]).replace(/\.(design\.json|json|html?|[jt]sx|md|markdown|txt)$/i, '');
+      result = await request('/artifacts', post({ id: randomUUID(), title, author: 'agent', ...value }));
+      if (result) result = { ...result, content: undefined, studio_url: studio(result.id) };
+      break;
+    }
+    case 'artifact-update': {
+      const path = artifact(); if (!args[2]) throw new Error('FILE is required');
+      const { content } = await artifactFile(args[2]);
+      result = await request(path, post({ content, author: 'agent', ...(args[3] ? { title: args[3] } : {}) }, 'PUT', rev()));
+      if (result) result = { ...result, content: undefined, studio_url: studio(result.id) };
+      break;
+    }
+    case 'artifact-versions': result = await request(artifact() + '/versions' + (args[1] ? '?' + new URLSearchParams({ before: args[1] }) : '')); break;
+    case 'artifact-storage': result = await request(artifact() + '/storage' + (args[1] ? '/' + encodeURIComponent(args[1]) : '')); break;
+    case 'artifact-delete': result = await request(artifact(), { method: 'DELETE', headers: rev() }); break;
     default: throw new Error(usage);
   }
   if (result !== null) console.log(JSON.stringify(result));

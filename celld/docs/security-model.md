@@ -151,6 +151,42 @@ images. The preview cannot read the parent page or its fragment key through the
 DOM. It can still display misleading visual content, so treat it as untrusted
 source rather than an app control.
 
+## Wiki artifacts
+
+[Artifacts](artifacts.md) use the wiki capability; they add no new credential
+or audience. Wireframe and Markdown artifacts never execute content: designs
+are validated server-side and drawn through DOM APIs, and Markdown uses the
+wiki's sanitizing renderer.
+
+HTML and React artifacts are the one place Mayfly runs participant-supplied
+scripts, and only after an explicit **Run** click. They execute in `/static/artifact-frame`,
+sandboxed without `allow-same-origin` (opaque origin) and under a CSP whose
+fetch directives are all `'none'` except `data:`/`blob:` media. They cannot
+read the studio DOM, the fragment key or the bearer, make HTTP/WebSocket
+requests, open pop-ups or navigate the top window. The studio grants one
+`MessagePort` for artifact-scoped storage, validates and rate-limits every
+call, and sends shared writes with the wiki bearer itself. Personal storage is
+browser-local. React artifacts additionally receive runtime library source over
+the port; the studio fetches it only from a fixed allowlist of Mayfly's own
+`/static/artifact-lib/` files.
+
+When an operator sets `ARTIFACT_AI_PROXY_URL`, `window.claude.complete` prompts
+travel artifact → port → studio → `POST /w/ID/artifacts/AID/complete` (wiki
+bearer) → proxy. Prompts can include anything the artifact holds, such as what
+viewers typed. The proxy is operator-trusted and should enforce its own quotas;
+Mayfly limits calls per running artifact and per wiki.
+
+The sandbox removes network APIs, not every possible network contact. A
+sandboxed document can still navigate its own frame, which can carry data in
+the URL. The studio detects this with a liveness check on the port and stops
+the artifact, but the first navigation request may already have left the
+browser. WebRTC is outside CSP, so the runtime deletes every `RTC*` interface
+before artifact code runs. Resource hints remain a residual channel: in
+Chrome, `<link rel=prerender>` makes an HTTP request and `rel=preconnect`
+opens connections despite `default-src 'none'`. `celld/artifacts-egress-e2e.test.mjs`
+pins this behaviour. Treat artifact output and prompts as untrusted, like any
+wiki content, and do not type secrets into artifacts you do not trust.
+
 ## Persistent wiki privacy
 
 Optional [wikis](wiki.md) are server-readable, persistent knowledge bases with

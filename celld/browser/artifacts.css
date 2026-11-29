@@ -1,0 +1,67 @@
+/* Artifact Studio shell. Colors come from the site theme variables. */
+.studio-body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:var(--bg);color:var(--fg)}
+.studio{display:flex;flex-direction:column;height:100%;min-height:0}
+.studio-header{display:flex;align-items:center;gap:.75rem;padding:.5rem 1rem;border-bottom:1px solid var(--rule);flex:none}
+.studio-header .brand{font-weight:700;text-decoration:none;color:var(--fg)}.studio-header .brand span{color:var(--accent)}
+.studio-header-links{display:flex;gap:1rem;margin-left:auto;font-size:.875rem}
+.studio-status{margin:0;padding:0 1rem;min-height:0;font-size:.85rem;color:var(--muted)}.studio-status:not(:empty){padding:.35rem 1rem;border-bottom:1px solid var(--rule)}
+.studio-error{color:var(--accent)!important;font-weight:600}
+.studio-main{display:grid;grid-template-columns:17rem minmax(0,1fr);flex:1;min-height:0}
+.studio-sidebar{border-right:1px solid var(--rule);overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:1rem;min-height:0}
+.studio-sidebar h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 .5rem}
+.studio-new label{display:block;font-size:.85rem;margin:.5rem 0}
+.studio-new input:not([type=radio]),.studio-new select,.studio-list-head input,.studio-title{width:100%;box-sizing:border-box;font:inherit;font-size:.9rem;color:inherit;background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:.4rem .5rem;margin-top:.25rem}
+.studio-types{border:0;padding:0;margin:.5rem 0;display:grid;gap:.35rem}.studio-types legend{font-size:.85rem;margin-bottom:.25rem}
+.studio-types label{display:flex;gap:.5rem;align-items:flex-start;margin:0;padding:.45rem .55rem;border:1px solid var(--rule);border-radius:6px;cursor:pointer}
+.studio-types label:has(input:checked){border-color:var(--accent);background:var(--soft)}
+.studio-types input{margin:.2rem 0 0}.studio-types span{display:grid}.studio-types small{color:var(--muted);font-size:.75rem}
+.studio-new button[type=submit]{width:100%;margin-top:.5rem}
+.studio-list-head{display:grid;gap:.25rem}
+.studio-list{list-style:none;margin:0;padding:0;display:grid;gap:.15rem}
+.studio-list-item{display:grid;width:100%;text-align:left;gap:.1rem;padding:.45rem .55rem;border:1px solid transparent;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer}
+.studio-list-item:hover{background:var(--soft)}.studio-list-item[aria-current=true]{background:var(--soft);border-color:var(--rule)}
+.studio-list-title{font-weight:600;font-size:.9rem;overflow-wrap:anywhere}.studio-list-meta,.studio-list-empty{font-size:.75rem;color:var(--muted)}
+.studio-workspace{min-width:0;min-height:0;display:flex;flex-direction:column}
+.studio-empty{max-width:36rem;margin:3rem auto;padding:0 1rem}
+.studio-editor{display:flex;flex-direction:column;flex:1;min-height:0}
+.studio-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;padding:.45rem .75rem;border-bottom:1px solid var(--rule)}
+.studio-toolbar button,.studio-actions button,.studio-history button{font:inherit;font-size:.85rem;min-height:2rem;padding:.25rem .7rem;border-radius:6px}
+.studio-title{width:auto;flex:0 1 18rem;min-width:8rem;margin:0;font-weight:600}
+.studio-kind{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;padding:.15rem .45rem;border-radius:999px;background:var(--soft);border:1px solid var(--rule)}
+.studio-badge{font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.studio-save-state{font-size:.75rem;color:var(--muted)}.studio-save-state[data-state=dirty]{color:var(--accent)}
+.studio-spacer{flex:1}
+.studio-danger{color:var(--accent)}
+.studio-menu-wrap{position:relative}
+.studio-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;display:grid;min-width:14rem;padding:.25rem;background:var(--bg);border:1px solid var(--rule);border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .18)}
+.studio-menu button{text-align:left;border:0;background:none;color:inherit;border-radius:4px}.studio-menu button:hover,.studio-menu button:focus{background:var(--soft)}
+.studio-conflict{margin:.5rem .75rem 0;padding:.6rem .75rem;border:2px solid var(--accent);border-radius:8px}.studio-conflict p{margin:0 0 .5rem}
+.studio-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.studio-surface{flex:1;min-height:0;display:flex;flex-direction:column}
+.studio-design{flex:1;min-height:0;display:flex}
+.studio-design>*{flex:1;min-width:0}
+.studio-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1;min-height:0}
+.studio-pane{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:auto}
+.studio-pane+.studio-pane{border-left:1px solid var(--rule)}
+.studio-code{flex:1;resize:none;border:0;margin:0;padding:.75rem 1rem;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:inherit;background:var(--bg);tab-size:2;white-space:pre;outline-offset:-2px}
+.studio-doc{padding:1rem 1.5rem}
+.studio-preview-pane{overflow:hidden}
+.studio-runtime{flex:1;min-height:0;display:flex}
+.studio-runtime-frame{flex:1;border:0;background:#fff;color-scheme:light}
+.studio-run-notice{margin:auto;max-width:28rem;padding:1.5rem;text-align:center}
+.studio-console{flex:none;max-height:9rem;overflow:auto;margin:0;padding:.25rem .5rem;border-top:1px solid var(--rule);font:12px/1.5 ui-monospace,monospace;list-style:none}
+.studio-console:empty{display:none}
+.studio-log{border-bottom:1px solid var(--soft);padding:.1rem 0;white-space:pre-wrap;overflow-wrap:anywhere}.studio-log-error{color:var(--accent)}.studio-log-warn{color:var(--muted)}
+.studio-history{max-height:60vh;overflow:auto;padding-left:1.5rem}.studio-history li{margin:.5rem 0;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+dialog{max-width:min(36rem,94vw);background:var(--bg);color:var(--fg);border:1px solid var(--rule);border-radius:10px}
+.studio-mobile-only{display:none}
+@media (max-width:760px){
+  .studio-mobile-only{display:inline-block}
+  .studio-header-links{gap:.6rem;font-size:.8rem}
+  .studio-main{grid-template-columns:minmax(0,1fr)}
+  .studio-sidebar{display:none;position:fixed;inset:3rem 0 0 0;z-index:30;background:var(--bg)}
+  .studio-nav-open .studio-sidebar{display:flex}
+  .studio-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(12rem,1fr) minmax(16rem,1fr)}
+  .studio-pane+.studio-pane{border-left:0;border-top:1px solid var(--rule)}
+  .studio-title{flex-basis:100%;order:-1}
+}

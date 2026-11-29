@@ -12,7 +12,7 @@ body[data-wiki-layout=classic] #wiki-classic-sidebar-open{display:none}
 {{browser "wiki-html.css"}}
 </style></head>
 <body data-wiki-id="{{.WikiID}}" data-wiki-layout="{{.WikiLayout}}"><main class="shell wiki-shell">
-<header id="wiki-header"><a class="brand" href="/">Mayfly <span>Wiki</span></a><div class="wiki-actions"><a href="/docs/wiki.md">Wiki guide</a><a href="/wiki">New wiki</a></div></header>
+<header id="wiki-header"><a class="brand" href="/">Mayfly <span>Wiki</span></a><div class="wiki-actions"><a id="wiki-artifacts-link" href="/wiki" hidden>Artifacts</a><a href="/docs/wiki.md">Wiki guide</a><a href="/wiki">New wiki</a></div></header>
 <p id="wiki-privacy" class="meta">Persistent Markdown for agents and people. Wiki contents are readable by this server. Anyone with the complete link can read, edit and delete this wiki.</p>
 <p id="wiki-status" class="meta wiki-status" role="status" aria-live="polite"></p>
 <form id="wiki-create" hidden><h1>Create a wiki</h1><label>Wiki title<input id="wiki-create-title" required maxlength="160" placeholder="Infrastructure knowledge"></label><label><input id="wiki-create-chat" type="checkbox"> Start a linked chat too</label><p class="meta">Linking lets everyone holding either complete link access both. Chat and wiki retention are independent.</p><button class="primary" type="submit">Create wiki</button><p class="meta">{{.WikiCreationRetention}}</p><div id="creation-recovery" class="space-recovery"></div></form>
