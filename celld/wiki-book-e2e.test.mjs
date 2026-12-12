@@ -8,7 +8,14 @@ test('book reading, navigation, search, editing and human/agent discussion work 
   assert.ok(process.env.CHROME_BIN,'Set CHROME_BIN to run the real wiki browser test');
   const h=await wikiHarness(t,{WIKI_BOOK_LAYOUT_ENABLED:'1',JEV_WIKI_SEARCH_ENABLED:'1',TYPESAFE_API_KEY:'fixture-key'}),wiki=await h.create('Operations handbook');
   const add=async value=>(await wiki.request('/pages',post(value))).body;
-  const intro=await add({...page('Overview','# Overview\n\n## Quick start\nRead the recovery instructions.\n\n## Agent workflow\nReview and discuss changes together.'),path:'a-overview'});
+  const columns=Array(16).fill('ColumnLabel').join(' | ');
+  const tables=[
+    '| Name | State | Count | Empty |','| :--- | :---: | ---: | --- |','| a | ```x\\|y``` | 42 | |','',
+    'Key | Value','--- | ---','id | `'+'a'.repeat(180)+'`','token | '+'b'.repeat(180),'',
+    columns,Array(16).fill('---').join(' | '),columns,'',
+    '```txt','one | two','```'
+  ].join('\n');
+  const intro=await add({...page('Overview','# Overview\n\n## Quick start\nRead the recovery instructions.\n\n## Agent workflow\nReview and discuss changes together.\n\n'+tables),path:'a-overview'});
   const recovery=await add({...page('Recovery','Recovery\n========\n\n## Preparation\nVerify the old owner has been fenced.\n\n## Recovery\nPreserve acknowledged writes during failover.\n\n```typescript\nconst safe = true;\n```\n\n## Verification\nRead the last acknowledged write.'),parent_id:intro.id});
   const glossary=await add({...page('Glossary','# Glossary\n\n## Lease\nAn ownership lease.'),path:'z-glossary'});
   for(let n=0;n<20;n++)await add({...page('Reference '+(n+1)),path:'zz-reference-'+String(n).padStart(2,'0')});
@@ -16,6 +23,16 @@ test('book reading, navigation, search, editing and human/agent discussion work 
   const refreshFile=join(h.directory,'refresh.md');await writeFile(refreshFile,'# Added by an agent\n\nRefresh should discover this page.');
   const config={chrome:process.env.CHROME_BIN,profile:join(h.directory,'chrome'),url:wiki.url,base:h.base,client,refreshFile,intro:intro.id,recovery:recovery.id,glossary:glossary.id,key:wiki.key};
   const harness=await readFile(new URL('../srv/testdata/chrome.cjs',import.meta.url),'utf8');
+  const measureTables=`(()=>{
+   const article=document.querySelector('#wiki-content'),[aligned,long,wide]=article.querySelectorAll('table');
+   const alignment=row=>Array.from(row.cells,c=>getComputedStyle(c).textAlign.replace(/^-webkit-/,''));
+   wide.scrollLeft=wide.scrollWidth;
+   return {header:alignment(aligned.rows[0]),body:alignment(aligned.rows[1]),
+    fence:article.querySelector('pre code').textContent.trim(),code:aligned.querySelector('code').textContent,empty:aligned.rows[1].cells[3].textContent,
+    bounded:article.scrollWidth<=article.clientWidth && long.scrollWidth<=long.clientWidth,
+    scrollable:wide.scrollLeft>0,headerHeight:wide.rows[0].offsetHeight,
+    keyHeight:long.rows[0].offsetHeight};
+  })()`;
   const exercise=String.raw`
 const execFile=require('node:util').promisify(require('node:child_process').execFile);
 async function agent(...args){return JSON.parse((await execFile(process.execPath,[config.client,...args],{timeout:20000})).stdout);}
@@ -30,6 +47,16 @@ async function agent(...args){return JSON.parse((await execFile(process.execPath
  const showing=id=>until(()=>evaluate(tab,'new URLSearchParams(location.search).get("page")==='+JSON.stringify(id)+' && !!document.querySelector("#wiki-page-navigation a")'),'page navigation '+id);
  await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1040,deviceScaleFactor:1,mobile:false},tab.sessionId);
  await cdp('Page.navigate',{url:config.url},tab.sessionId);await showing(config.intro);
+ async function checkTables(){
+  const layout=await evaluate(tab,${JSON.stringify(measureTables)});
+  assert.deepEqual(layout.header.slice(0,3),['left','center','right']);
+  assert.deepEqual(layout.body.slice(0,3),['left','center','right']);
+  assert.equal(layout.header[3],'left');
+  assert.equal(layout.fence,'one | two');assert.equal(layout.code,'x|y');assert.equal(layout.empty,'');
+  assert.ok(layout.bounded && layout.scrollable,'only the wide table needs horizontal scrolling');
+  assert.ok(layout.headerHeight<100 && layout.keyHeight<60,'headers remain readable');
+ }
+ await checkTables();
  // Pause a real manifest request to observe loading, repeated taps and failures.
  await evaluate(tab,'{const original=window.fetch;window.fetch=async(...args)=>{const url=new URL(args[0],location.href);if(url.pathname.endsWith("/pages")&&url.searchParams.get("parent")===""){window.refreshRequests++;if(window.nextRefresh){const pending=window.nextRefresh;window.nextRefresh=null;await new Promise(resolve=>window.releaseRefresh=resolve);if(pending.fail)return new Response(JSON.stringify({error:"Refresh temporarily unavailable"}),{status:503});}}return original(...args);};}');
  async function refreshPages(activate,{reduced=false,fail=false}={}){
@@ -159,6 +186,7 @@ async function agent(...args){return JSON.parse((await execFile(process.execPath
  await openDrawer();await tapPoint(380,400);await closed();assert.equal(await evaluate(tab,'document.activeElement.id'),'wiki-pages-toggle');
  await openDrawer();await tap('#wiki-pages-close');await closed();
  await openDrawer();await tap('#wiki-tree a[data-page-id="'+config.intro+'"]');await showing(config.intro);
+ await checkTables();
  assert.equal(await evaluate(tab,'document.getElementById("wiki-pages-nav").checkVisibility()'),false);
  assert.equal(await evaluate(tab,'document.getElementById("wiki-pages-toggle").getAttribute("aria-expanded")'),'false');
  assert.notEqual(await evaluate(tab,'getComputedStyle(document.body).overflow'),'hidden');

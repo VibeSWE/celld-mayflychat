@@ -41,7 +41,9 @@ footer.site svg{width:1em;height:1em;fill:currentColor}
 .prose pre{background:var(--soft);padding:.75rem;border-radius:6px;overflow:auto}
 .prose code{background:var(--soft);padding:.1em .3em;border-radius:3px}.prose pre code{background:none;padding:0}
 .prose blockquote{border-left:3px solid var(--rule);margin:.8rem 0;padding-left:.8rem;color:var(--muted)}
-.prose table{border-collapse:collapse}.prose th,.prose td{text-align:left;padding:.35rem .5rem;border-bottom:1px solid var(--rule)}
+.prose table{display:block;max-width:100%;overflow:auto;border-collapse:collapse}
+.prose th:not([align]),.prose td:not([align]){text-align:left}
+.prose th,.prose td{min-width:5rem;vertical-align:top;padding:.35rem .5rem;border-bottom:1px solid var(--rule)}
 .prose a{color:var(--accent)}
 </style>{{end}}
 {{define "edit-icon"}}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="m17 3 4 4-10 10-4 1 1-4Z"/><path d="m15 5 4 4"/></svg>{{end}}

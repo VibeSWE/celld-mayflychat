@@ -64,7 +64,6 @@ body[data-wiki-layout=book] .wiki-reading .prose h1{font-size:clamp(1.8rem,3vw,2
 body[data-wiki-layout=book] .wiki-reading .prose h2{font-size:1.4rem;line-height:1.4;margin:2rem 0 .8rem;letter-spacing:-.02em}
 body[data-wiki-layout=book] .wiki-reading .prose h3{font-size:1.1rem;margin-top:1.6rem}
 body[data-wiki-layout=book] .wiki-anchor{scroll-margin-top:6rem}
-body[data-wiki-layout=book] .wiki-reading .prose table{display:block;max-width:100%;overflow:auto}
 body[data-wiki-layout=book] #wiki-outline{grid-area:outline;position:sticky;top:6rem;max-height:calc(100dvh - 7rem);overflow:auto;font-size:.8rem;color:var(--muted)}
 body[data-wiki-layout=book] #wiki-outline summary{cursor:pointer;color:var(--fg);font-weight:650;margin:.25rem 0 .8rem}
 body[data-wiki-layout=book] #wiki-toc{list-style:none;padding:0;margin:0;border-left:1px solid var(--rule)}
