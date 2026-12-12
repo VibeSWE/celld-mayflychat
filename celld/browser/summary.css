@@ -19,7 +19,6 @@ body.ai-summary-enabled[data-wiki-layout=book] .wiki-reading,body.ai-summary-ena
 .ai-summary-dialog[data-error=true] .ai-summary-state{color:var(--accent)}
 .ai-summary-output{min-height:7rem;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.65;padding:.8rem 0;border-top:1px solid var(--rule)}
 .ai-summary-output.prose{white-space:normal;max-width:none}
-.ai-summary-output.prose table{display:block;max-width:100%;overflow:auto}
 .ai-summary-output.prose pre{overflow:auto}
 .ai-summary-piece{animation:ai-summary-reveal .18s ease-out}
 .ai-summary-sources{border-top:1px solid var(--rule);padding-top:.75rem;font-size:.8rem;margin:.5rem 0}
