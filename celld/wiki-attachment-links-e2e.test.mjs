@@ -7,15 +7,29 @@ import { execute, page, post, wikiHarness } from './wiki-test-helper.mjs';
 for (const layout of ['0', '1']) test(`attachment links navigate and preserve access (book=${layout})`, {timeout:90000}, async t=>{
   assert.ok(process.env.CHROME_BIN,'Set CHROME_BIN for the wiki browser test');
   const h=await wikiHarness(t,{WIKI_BOOK_LAYOUT_ENABLED:layout}), wiki=await h.create();
+  const client=join(h.directory,'wiki.mjs');await writeFile(client,(await h.http('/static/wiki.mjs')).body);
   const upload=await wiki.request('/attachments',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Filename':'report.pdf'},body:'%PDF-1.7\nfixture'});
   assert.equal(upload.status,201);const id=upload.body.id,target='attachment-'+id;
-  const image=await wiki.request('/attachments',{method:'POST',headers:{'Content-Type':'image/png','X-Filename':'screenshot.png'},body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64')});
-  const saved=(await wiki.request('/pages',post(page('Files',`[Jump to report](#${target})\n\n${'Paragraph before attachment.\n\n'.repeat(80)}${image.body.markdown}\n\n${upload.body.markdown}\n\n${upload.body.markdown}\n\n${'Paragraph after attachment.\n\n'.repeat(40)}`)))).body;
+  const pngPath=join(h.directory,'screenshot.png'),videoPath=join(h.directory,'clip.mp4'),downloadedPath=join(h.directory,'downloaded-clip.mp4');
+  await writeFile(pngPath,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64'));
+  await execute('ffmpeg',['-v','error','-f','lavfi','-i','color=c=0xc98360:s=160x90:d=1','-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',videoPath]);
+  const imageBody=JSON.parse((await execute(process.execPath,[client,'upload',wiki.url,pngPath])).stdout);
+  const videoBody=JSON.parse((await execute(process.execPath,[client,'upload',wiki.url,videoPath])).stdout);
+  assert.ok(imageBody.direct_url&&imageBody.direct_url.startsWith(h.base+wiki.path+'/files/'));
+  assert.ok(videoBody.direct_url&&videoBody.direct_url.endsWith('/clip.mp4'));
+  const listedAttachments=JSON.parse((await execute(process.execPath,[client,'attachments',wiki.url])).stdout);
+  assert.equal(listedAttachments.attachments.length,3);
+  assert.ok(listedAttachments.attachments.some(item=>item.id===videoBody.id&&item.direct_url===videoBody.direct_url));
+  const fetchedLink=JSON.parse((await execute(process.execPath,[client,'attachment-link',wiki.url,imageBody.id])).stdout);
+  assert.equal(fetchedLink.direct_url,imageBody.direct_url);
+  const downloadedMeta=JSON.parse((await execute(process.execPath,[client,'download',wiki.url,videoBody.id,downloadedPath])).stdout);
+  assert.equal(downloadedMeta.direct_url,videoBody.direct_url);
+  assert.deepEqual(await readFile(downloadedPath),await readFile(videoPath));
+  const saved=(await wiki.request('/pages',post(page('Files',`[Jump to report](#${target})\n\n${'Paragraph before attachment.\n\n'.repeat(80)}${imageBody.markdown}\n\n${videoBody.markdown}\n\n${upload.body.markdown}\n\n${upload.body.markdown}\n\n${'Paragraph after attachment.\n\n'.repeat(40)}`)))).body;
   const other=(await wiki.request('/pages',post(page('Index',`[Open report](page:${saved.id}#${target})`)))).body;
   const url=new URL(wiki.url);url.searchParams.set('page',saved.id);url.hash+='/'+target;
-  const client=join(h.directory,'wiki.mjs');await writeFile(client,(await h.http('/static/wiki.mjs')).body);
   assert.equal(JSON.parse((await execute(process.execPath,[client,'read',url.href])).stdout).title,'Test knowledge');
-  const config={chrome:process.env.CHROME_BIN,profile:join(h.directory,'chrome'),url:url.href,other:other.id,page:saved.id,target,imageTarget:'attachment-'+image.body.id};
+  const config={chrome:process.env.CHROME_BIN,profile:join(h.directory,'chrome'),url:url.href,other:other.id,page:saved.id,target,imageTarget:'attachment-'+imageBody.id,imageDirectURL:imageBody.direct_url,videoDirectURL:videoBody.direct_url,reportDirectURL:h.base+upload.body.direct_path,wikiKey:wiki.key};
   const harness=await readFile(new URL('../srv/testdata/chrome.cjs',import.meta.url),'utf8');
   const exercise=String.raw`
 (async()=>{
@@ -24,11 +38,17 @@ for (const layout of ['0', '1']) test(`attachment links navigate and preserve ac
   const go=async url=>{await cdp('Page.navigate',{url},tab.sessionId);await until(()=>evaluate(tab,"!!document.querySelector('#wiki-content a, #wiki-content .mayfly-media')"),'page rendered');};
   const visible=()=>evaluate(tab,'(()=>{const r=document.getElementById('+JSON.stringify(config.target)+')?.getBoundingClientRect();return r&&r.top>=0&&r.top<innerHeight})()');
   await go(config.url);await until(visible,'direct link scrolls to attachment');
-  await until(()=>evaluate(tab,"document.querySelectorAll('#wiki-content .wiki-attachment-copy').length===3"),'cards loaded');
+  await until(()=>evaluate(tab,"document.querySelectorAll('#wiki-content .wiki-attachment-copy').length===4"),'cards loaded');
+  await until(()=>evaluate(tab,"document.querySelectorAll('#wiki-content .wiki-attachment-direct-copy').length===4&&document.querySelectorAll('#wiki-content .wiki-attachment-direct').length===4"),'direct file link controls loaded');
   assert.equal(await evaluate(tab,'document.querySelectorAll('+JSON.stringify('#wiki-content [id="'+config.target+'"]')+').length'),1,'repeated uploads have unique DOM IDs');
-  await evaluate(tab,"Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedLink=text},configurable:true});document.querySelectorAll('#wiki-content .wiki-attachment-copy')[1].click()");
+  await evaluate(tab,"Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedLink=text},configurable:true});document.querySelectorAll('#wiki-content .wiki-attachment-copy')[2].click()");
   await until(()=>evaluate(tab,'window.copiedLink'), 'link copied');
   assert.equal(await evaluate(tab,'window.copiedLink'),config.url);
+  await evaluate(tab,"window.copiedDirect='';document.querySelectorAll('#wiki-content .wiki-attachment-direct-copy')[0].click()");
+  await until(()=>evaluate(tab,'window.copiedDirect||window.copiedLink=== '+JSON.stringify(config.imageDirectURL)), 'direct image link copied');
+  assert.equal(await evaluate(tab,'window.copiedLink'),config.imageDirectURL,'Copy direct link copies the standalone direct URL');
+  assert.ok(!(await evaluate(tab,'window.copiedLink')).includes(config.wikiKey),'direct link does not leak the wiki key');
+  assert.equal(await evaluate(tab,"document.querySelectorAll('#wiki-content .wiki-attachment-direct')[1].href"),config.videoDirectURL,'Open direct points to the standalone video URL');
   await evaluate(tab,'(()=>{const nested=document.createElement("details");nested.open=true;nested.append(wikiMarkdown('+JSON.stringify('[Nested report](attachment:'+config.target.slice(11)+')')+',{attachmentInfo:async()=>({name:"nested-report.pdf",type:"application/octet-stream"}),attachment:async()=>({}),attachmentURL:()=>location.href},{sections:false}));document.getElementById("wiki-content").prepend(nested);window.nestedPreview=nested;})()');
   await until(()=>evaluate(tab,'!!window.nestedPreview.querySelector(".mayfly-media")'),'nested Markdown preview renders');
   assert.equal(await evaluate(tab,'document.querySelectorAll('+JSON.stringify('#wiki-content [id="'+config.target+'"]')+').length'),1,'nested previews never take canonical attachment anchors');
@@ -50,8 +70,8 @@ for (const layout of ['0', '1']) test(`attachment links navigate and preserve ac
   await evaluate(tab,'history.forward()');await until(visible,'forward restores attachment target');
   const historical=new URL(config.url);historical.searchParams.set('revision','1');await go(historical.href);
   await until(visible,'revision link scrolls');
-  await until(()=>evaluate(tab,"document.querySelectorAll('#wiki-content .wiki-attachment-copy').length===3"),'historical card loaded');
-  await evaluate(tab,"Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedLink=text},configurable:true});document.querySelectorAll('#wiki-content .wiki-attachment-copy')[1].click()");
+  await until(()=>evaluate(tab,"document.querySelectorAll('#wiki-content .wiki-attachment-copy').length===4"),'historical card loaded');
+  await evaluate(tab,"Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedLink=text},configurable:true});document.querySelectorAll('#wiki-content .wiki-attachment-copy')[2].click()");
   await until(()=>evaluate(tab,'window.copiedLink'), 'revision link copied');assert.equal(await evaluate(tab,'window.copiedLink'),historical.href);
   const historicalIndex=new URL(other.href);historicalIndex.searchParams.set('revision','1');
   await go(historicalIndex.href);await evaluate(tab,'document.querySelector("#wiki-content a").click()');
@@ -64,6 +84,11 @@ for (const layout of ['0', '1']) test(`attachment links navigate and preserve ac
   await cdp('Page.navigate',{url:missingKey.href},tab.sessionId);
   await until(()=>evaluate(tab,"document.getElementById('wiki-status')?.textContent.includes('missing its key')"),'attachment ID alone does not grant access');
   assert.equal(await evaluate(tab,"document.getElementById('wiki-main').hidden"),true);
+  // Open direct image and direct video URLs straight in the browser without the wiki interface or wiki key.
+  await cdp('Page.navigate',{url:config.imageDirectURL},tab.sessionId);
+  await until(()=>evaluate(tab,"document.querySelector('img')?.naturalWidth===1&&!document.getElementById('wiki-main')"),'direct image renders inline without wiki UI');
+  await cdp('Page.navigate',{url:config.videoDirectURL},tab.sessionId);
+  await until(()=>evaluate(tab,"(()=>{const v=document.querySelector('video');return !!v&&v.readyState>=1&&v.duration>0&&!document.getElementById('wiki-main')})()"),'direct video loads inline without wiki UI').catch(async error=>{const diag=await evaluate(tab,"(()=>{const v=document.querySelector('video');return {href:location.href,html:document.documentElement?.outerHTML?.slice(0,500),readyState:v?.readyState,networkState:v?.networkState,duration:v?.duration,error:v?.error&&{code:v.error.code,message:v.error.message}}})()");throw new Error(error.message+' '+JSON.stringify(diag));});
  } finally {chrome.kill('SIGTERM');await exited;}
 })().catch(error=>{console.error(error);process.exitCode=1;});`;
   const script=join(h.directory,'browser.cjs');await writeFile(script,`const config=${JSON.stringify(config)};\n${harness}\n${exercise}`);

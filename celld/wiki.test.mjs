@@ -88,13 +88,39 @@ test('wiki lifecycle, isolation, revisions, search, discussion, files and featur
     const metadata=await a.request('/attachments/'+image.id,{method:'HEAD'});
     assert.equal(metadata.status,200);assert.equal(metadata.text,'');assert.equal(metadata.headers.get('Content-Length'),String(png.length));
     assert.match(metadata.headers.get('Content-Disposition'),/attachment; filename\*=UTF-8''diagram.png/);
+    assert.equal(metadata.headers.get('Accept-Ranges'),'bytes');
+    assert.equal(metadata.headers.get('X-Mayfly-Direct-Path'),image.direct_path);
+    assert.match(image.direct_path,new RegExp('^'+a.path+'/files/'+image.id+'/[A-Za-z0-9_-]{43}/diagram\\.png$'));
+    const linkInfo=await a.request('/attachments/'+image.id+'/link');
+    assert.equal(linkInfo.status,200);assert.equal(linkInfo.body.direct_path,image.direct_path);
+    // Direct link serves inline image without wiki bearer or exposing wiki access.
+    const directRes=await fetch(h.base+image.direct_path);
+    assert.equal(directRes.status,200);assert.equal(directRes.headers.get('Content-Type'),'image/png');
+    assert.match(directRes.headers.get('Content-Disposition'),/^inline; filename\*=UTF-8''diagram\.png$/);
+    assert.match(directRes.headers.get('Content-Security-Policy'),/default-src 'none'/);
+    assert.equal(directRes.headers.get('X-Content-Type-Options'),'nosniff');
+    assert.deepEqual(Buffer.from(await directRes.arrayBuffer()),png);
+    const directDownload=await fetch(h.base+image.direct_path+'?download=1');
+    assert.equal(directDownload.status,200);assert.match(directDownload.headers.get('Content-Disposition'),/^attachment; filename\*=UTF-8''diagram\.png$/);
+    const directNoFilename=await fetch(h.base+image.direct_path.replace(/\/diagram\.png$/,''));
+    assert.equal(directNoFilename.status,200);assert.deepEqual(Buffer.from(await directNoFilename.arrayBuffer()),png);
+    const directHead=await fetch(h.base+image.direct_path,{method:'HEAD'});
+    assert.equal(directHead.status,200);assert.equal(directHead.headers.get('Content-Length'),String(png.length));assert.equal(directHead.headers.get('Accept-Ranges'),'bytes');
+    const directToken=image.direct_path.split('/')[5];
+    assert.equal((await h.http(a.path+'/pages',{headers:{Authorization:'Bearer '+directToken}})).status,401,'direct token cannot read wiki pages');
+    assert.equal((await h.http(image.direct_path.replace(directToken,'A'.repeat(43)))).status,404,'wrong direct token returns 404');
+    assert.equal((await h.http(image.direct_path.replace(a.path,b.path))).status,404,'direct token does not cross wikis');
     assert.equal((await h.http(a.path+'/attachments/'+image.id)).status,401);
     assert.equal((await h.http(a.path+'/attachments/'+image.id,{method:'HEAD'})).status,401);
     assert.equal((await b.request('/attachments/'+image.id)).status,404);
     assert.equal((await a.request('/attachments',{method:'POST',headers:{'Content-Type':'image/png'},body:'not an image'})).status,400);
-    assert.equal((await a.request('/attachments',{method:'POST',headers:{'Content-Type':'image/png'},body:Buffer.alloc(5242881)})).status,413);
+    // Reject > 100 MiB via Content-Length (finite 100 MiB + 1 byte stream).
+    const oversizeStream=(()=>{let n=0;const total=104857601;const chunk=new Uint8Array(1024*1024);return new ReadableStream({pull(controller){const left=total-n;if(left<=0){controller.close();return;}const size=Math.min(left,chunk.length);controller.enqueue(size===chunk.length?chunk:chunk.subarray(0,size));n+=size;}});})();
+    const oversizeRes=await fetch(h.base+a.path+'/attachments',{method:'POST',headers:{Authorization:'Bearer '+a.auth,'Content-Type':'image/png','Content-Length':'104857601'},body:oversizeStream,duplex:'half'});
+    assert.equal(oversizeRes.status,413);await oversizeRes.body?.cancel().catch(()=>{});
   });
   await t.test('video and generic attachments retain bytes, names and authorization without active document previews',async()=>{
+    const uploadedByName=new Map();
     for(const [type,name,body,storedType] of [
       ['video/mp4','clip.mp4',Buffer.from('000000186674797069736f6d00000200','hex'),'video/mp4'],
       ['application/pdf','Quarterly report.pdf','%PDF-1.7\nfixture','application/octet-stream'],
@@ -103,14 +129,72 @@ test('wiki lifecycle, isolation, revisions, search, discussion, files and featur
     ]) {
       const uploaded=await a.request('/attachments',{method:'POST',headers:{'Content-Type':type,'X-Filename':name},body});
       assert.equal(uploaded.status,201,JSON.stringify(uploaded.body));assert.equal(uploaded.body.type,storedType);assert.equal(uploaded.body.name,name);assert.match(uploaded.body.markdown,storedType.startsWith('image/')?/^!\[/:/^\[/);
+      assert.ok(uploaded.body.direct_path);uploadedByName.set(name,uploaded.body);
       const response=await fetch(h.base+a.path+'/attachments/'+uploaded.body.id,{headers:{Authorization:'Bearer '+a.auth}});
       assert.equal(response.headers.get('Content-Type'),storedType);assert.match(response.headers.get('Content-Disposition'),/^attachment; filename\*=UTF-8''/);
       assert.equal(decodeURIComponent(response.headers.get('Content-Disposition').split("UTF-8''")[1]),name);
       assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from(body));
       assert.equal((await b.request('/attachments/'+uploaded.body.id,{method:'HEAD'})).status,404);
+      // Direct links serve video inline and keep SVG/PDF/HTML as attachment downloads.
+      const direct=await fetch(h.base+uploaded.body.direct_path);
+      assert.equal(direct.status,200);assert.equal(direct.headers.get('Content-Type'),storedType);
+      const expectedDisposition=storedType==='video/mp4'?'inline':'attachment';
+      assert.ok(direct.headers.get('Content-Disposition').startsWith(expectedDisposition+';'),`${name}: expected ${expectedDisposition}, got ${direct.headers.get('Content-Disposition')}`);
+      if(expectedDisposition==='attachment')assert.match(direct.headers.get('Content-Security-Policy'),/sandbox/);
+      assert.deepEqual(Buffer.from(await direct.arrayBuffer()),Buffer.from(body));
     }
+    // Byte-range requests for video seeking on direct links.
+    const videoAtt=uploadedByName.get('clip.mp4');
+    const videoBytes=Buffer.from('000000186674797069736f6d00000200','hex');
+    const partial=await fetch(h.base+videoAtt.direct_path,{headers:{Range:'bytes=4-11'}});
+    assert.equal(partial.status,206);assert.equal(partial.headers.get('Content-Range'),`bytes 4-11/${videoBytes.length}`);
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()),videoBytes.subarray(4,12));
+    const suffix=await fetch(h.base+videoAtt.direct_path,{headers:{Range:'bytes=-4'}});
+    assert.equal(suffix.status,206);assert.equal(suffix.headers.get('Content-Range'),`bytes 12-15/${videoBytes.length}`);
+    assert.deepEqual(Buffer.from(await suffix.arrayBuffer()),videoBytes.subarray(12));
+    const oob=await fetch(h.base+videoAtt.direct_path,{headers:{Range:'bytes=999-'}});
+    assert.equal(oob.status,416);assert.equal(oob.headers.get('Content-Range'),`bytes */${videoBytes.length}`);
+    // List attachments endpoint paginates newest-first with direct links.
+    const listed=await a.request('/attachments?limit=2');
+    assert.equal(listed.status,200);assert.equal(listed.body.attachments.length,2);assert.ok(listed.body.next);assert.ok(listed.body.attachments[0].direct_path);
+    const nextListed=await a.request('/attachments?limit=2&after='+listed.body.next);
+    assert.equal(nextListed.status,200);assert.equal(nextListed.body.attachments.length,2);
+    assert.notEqual(nextListed.body.attachments[0].id,listed.body.attachments[0].id);
+    // Attachments up to the full 100 MiB limit stream cleanly; 100 MiB + 1 byte is rejected.
+    const maxSize=104857600;
+    const headerChunk=Buffer.from('000000186674797069736f6d00000200','hex');
+    const zeroChunk=new Uint8Array(1024*1024);
+    let sent=0;
+    const maxStream=new ReadableStream({
+      pull(controller){
+        if(sent===0){controller.enqueue(headerChunk);sent+=headerChunk.length;return;}
+        const remaining=maxSize-sent;
+        if(remaining<=0){controller.close();return;}
+        const size=Math.min(remaining,zeroChunk.length);
+        if(remaining<=zeroChunk.length){
+          const tail=new Uint8Array(size);tail[size-1]=0x42;controller.enqueue(tail);
+        } else controller.enqueue(zeroChunk);
+        sent+=size;
+      }
+    });
+    const largeUpload=await fetch(h.base+a.path+'/attachments',{method:'POST',headers:{Authorization:'Bearer '+a.auth,'Content-Type':'video/mp4','X-Filename':'full-100mib.mp4','Content-Length':String(maxSize)},body:maxStream,duplex:'half'});
+    assert.equal(largeUpload.status,201,await largeUpload.clone().text().catch(()=>''));
+    const largeMeta=await largeUpload.json();
+    assert.equal(largeMeta.size,maxSize);assert.equal(largeMeta.type,'video/mp4');assert.ok(largeMeta.direct_path);
+    const largeTail=await fetch(h.base+largeMeta.direct_path,{headers:{Range:`bytes=${maxSize-4}-${maxSize-1}`}});
+    assert.equal(largeTail.status,206);assert.equal(largeTail.headers.get('Content-Range'),`bytes ${maxSize-4}-${maxSize-1}/${maxSize}`);
+    const largeTailBytes=Buffer.from(await largeTail.arrayBuffer());
+    assert.equal(largeTailBytes.length,4);assert.equal(largeTailBytes[3],0x42);
     assert.equal((await a.request('/attachments',{method:'POST',headers:{'Content-Type':'video/mp4'},body:'not a movie'})).status,400);
-    assert.equal((await a.request('/attachments',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:Buffer.alloc(5242881)})).status,413);
+    const overChunked=new ReadableStream({
+      start(c){this.n=0;},
+      pull(controller){
+        if(this.n>104857600){controller.close();return;}
+        const buf=new Uint8Array(Math.min(1024*1024,104857601-this.n));this.n+=buf.length;controller.enqueue(buf);
+      }
+    });
+    const overRes=await fetch(h.base+a.path+'/attachments',{method:'POST',headers:{Authorization:'Bearer '+a.auth,'Content-Type':'application/octet-stream'},body:overChunked,duplex:'half'});
+    assert.equal(overRes.status,413);await overRes.body?.cancel().catch(()=>{});
     assert.equal((await a.request('/attachments',{method:'POST',body:''})).status,400);
   });
   await t.test('changes, restart persistence, flag-off preservation and encryption override',async()=>{
@@ -167,7 +251,7 @@ test('wiki lifecycle, isolation, revisions, search, discussion, files and featur
     h.provider.delay=250;
     const searching=a.request('/search',post({query:'Recovery',mode:'relevance',context:'Race with wiki deletion'}));await delay(75);
     assert.equal((await a.request('',{method:'DELETE'})).status,204);assert.equal((await searching).status,404);
-    assert.equal((await a.request('/pages')).status,404);assert.equal((await a.request('/attachments/'+image.id)).status,404);
+    assert.equal((await a.request('/pages')).status,404);assert.equal((await a.request('/attachments/'+image.id)).status,404);assert.equal((await h.http(image.direct_path)).status,404);
     assert.equal((await h.http('/wiki/new',post({...a,title:'Resurrection'}))).status,410);
     await h.start();assert.equal((await a.request('/pages')).status,404);assert.equal((await b.request('/pages')).status,200);
   });

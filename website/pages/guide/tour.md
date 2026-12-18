@@ -26,7 +26,7 @@ Chat links point to externally hosted files; when a host opens a viewer, use its
 Save command. Mayfly does not proxy those files or send the host your chat key.
 Chat has no upload storage. For files stored with Mayfly, use **Attach a file**
 in a [linked wiki](wiki.md#read-edit-and-discuss), which supports images, videos
-and other attachments up to 5 MiB and preserves filenames on download.
+and other attachments up to 100 MiB, with direct file links and filename-preserving downloads.
 
 Code blocks in chat have basic syntax highlighting and show up to **50 lines**
 by default. Choose **Expand** to read the full block, **Show first 50 lines** to

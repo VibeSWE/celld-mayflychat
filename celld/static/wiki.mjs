@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Standalone Mayfly Wiki client. Node 22+, no packages, state or automatic retries.
 import { createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
-import { readFile, open, link, rm } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, open, link, rm, stat } from 'node:fs/promises';
 import { basename, extname, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -23,6 +24,9 @@ const usage = `Usage:
   node wiki.mjs reopen URL COMMENT_ID COMMENT_REVISION
   node wiki.mjs navigation URL PAGE_ID
   node wiki.mjs upload URL FILE
+  node wiki.mjs attachments URL [AFTER]
+  node wiki.mjs attachment-link URL ATTACHMENT_ID
+  node wiki.mjs download URL ATTACHMENT_ID OUTPUT_FILE
   node wiki.mjs export URL OUTPUT.zip
   node wiki.mjs export-page URL PAGE_ID OUTPUT.zip [REVISION]
   node wiki.mjs delete-page URL PAGE_ID REVISION
@@ -129,9 +133,62 @@ async function main() {
       result = await request(page() + '/comments', post({ body: args[1], author: 'agent', anchor: { type: args[2] ? 'section' : 'page', revision: current.revision, ...(args[2] ? { heading: args[2] } : {}) } })); break;
     }
     case 'upload': {
+      if (!args[0]) throw new Error('FILE is required');
       const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg' };
-      const type = types[extname(args[0] || '').toLowerCase()] || 'application/octet-stream';
-      result = await request('/attachments', { method: 'POST', headers: { 'Content-Type': type, 'X-Filename': basename(args[0]).replace(/[^\x20-\x7e]/g, '_') }, body: await readFile(args[0]) }); break;
+      const type = types[extname(args[0]).toLowerCase()] || 'application/octet-stream';
+      const fileInfo = await stat(args[0]);
+      result = await request('/attachments', {
+        method: 'POST',
+        headers: { 'Content-Type': type, 'Content-Length': String(fileInfo.size), 'X-Filename': basename(args[0]).replace(/[^\x20-\x7e]/g, '_') },
+        body: Readable.toWeb(createReadStream(args[0])),
+        duplex: 'half',
+        signal: AbortSignal.timeout(1800000),
+      });
+      if (result?.direct_path) result = { ...result, direct_url: url.origin + result.direct_path };
+      break;
+    }
+    case 'attachments': {
+      result = await request('/attachments' + (args[0] ? '?' + new URLSearchParams({ after: args[0] }) : ''));
+      if (result?.attachments) result = { ...result, attachments: result.attachments.map(item => item.direct_path ? { ...item, direct_url: url.origin + item.direct_path } : item) };
+      break;
+    }
+    case 'attachment-link': {
+      if (!/^[a-f0-9-]{36}$/.test(args[0] || '')) throw new Error('ATTACHMENT_ID is required');
+      result = await request('/attachments/' + args[0] + '/link');
+      if (result?.direct_path) result = { ...result, direct_url: url.origin + result.direct_path };
+      break;
+    }
+    case 'download': {
+      if (!/^[a-f0-9-]{36}$/.test(args[0] || '')) throw new Error('ATTACHMENT_ID is required');
+      const output = args[1];
+      if (!output) throw new Error('OUTPUT_FILE is required');
+      const temporary = join(dirname(output), '.' + basename(output) + '.' + randomUUID() + '.part');
+      let file;
+      try {
+        file = await open(temporary, 'wx', 0o600);
+        const response = await fetch(base + '/attachments/' + args[0], { headers, redirect: 'error', signal: AbortSignal.timeout(1800000) });
+        if (!response.ok || !response.body) {
+          const raw = await response.text().catch(() => '');
+          let body; try { body = JSON.parse(raw); } catch { body = raw; }
+          console.log(JSON.stringify({ status: response.status, ...typeof body === 'object' && body ? body : { error: body } }));
+          process.exitCode = 1;
+          return;
+        }
+        const rawLength = response.headers.get('X-Mayfly-Attachment-Bytes') ?? response.headers.get('Content-Length');
+        const expected = rawLength !== null && /^[0-9]+$/.test(rawLength) ? Number(rawLength) : null;
+        let received = 0;
+        const bound = new Transform({ transform(chunk, encoding, callback) { received += chunk.length; callback(expected !== null && received > expected ? new Error('Download exceeds declared size') : null, chunk); } });
+        await pipeline(Readable.fromWeb(response.body), bound, file.createWriteStream());
+        if (expected !== null && received !== expected) throw new Error('Download is incomplete');
+        await link(temporary, output);
+        const directPath = response.headers.get('X-Mayfly-Direct-Path');
+        const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'attachment');
+        console.log(JSON.stringify({ file: output, bytes: received, name, type: response.headers.get('Content-Type'), ...(directPath ? { direct_path: directPath, direct_url: url.origin + directPath } : {}) }));
+      } finally {
+        await file?.close().catch(() => {});
+        await rm(temporary, { force: true });
+      }
+      return;
     }
     case 'delete-page': result = await request(page(), { method: 'DELETE', headers: rev() }); break;
     case 'delete-wiki': result = await request('', { method: 'DELETE' }); break;

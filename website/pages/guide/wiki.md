@@ -110,11 +110,15 @@ Use a fenced `html` block and select **Preview HTML** to render a static HTML
 snippet. The source remains available. Scripts, external resources and links
 are blocked in the isolated preview. Uploaded `.html` files offer the same
 optional preview alongside their source text, up to 256 KiB.
-Use **Attach a file** in the editor for images, videos or other files up to 5 MiB,
-then save the page. Each attachment has **Download**, preserving its filename.
-Use it to save the original file before moving it into a folder or attaching it
-to a GitHub pull request, including videos, PDFs and archives.
-Uploaded files belong to the wiki and require its capability to read.
+Use **Attach a file** in the editor for images, videos or other files up to 100 MiB,
+then save the page. Each attachment has **Download**, preserving its filename,
+as well as **Copy direct link** and **Open direct** to link directly to the file
+without going through the wiki interface. Direct links use a per-attachment
+token scoped only to that single file (serving raster images and range-seekable
+videos inline, and SVG or other files as downloads) without exposing the wiki
+key or other pages. Use **Download** to save the original file before moving it
+into a folder or attaching it to a GitHub pull request, including videos, PDFs
+and archives.
 
 Images, including SVGs, preview inline. Uploaded SVGs render in an image context,
 without adding their markup to the page. MP4, WebM and Ogg videos offer **Load video**, then play,

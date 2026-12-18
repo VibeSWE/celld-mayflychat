@@ -24,9 +24,12 @@ exports need no additional flag, AI provider or GitHub credentials.
 ## Download and preview a file
 
 In the wiki editor, choose **Attach a file**, then save the page. Uploads are
-limited to **5 MiB per file**. Every uploaded attachment keeps **Download**,
-including files that the browser cannot preview. Downloading preserves the
-original bytes even when the preview formats the content differently.
+limited to **100 MiB per file**. Every uploaded attachment keeps **Download**,
+**Copy direct link** and **Open direct**, including files that the browser cannot
+preview. Direct links use a per-attachment token so you can open or embed an
+image or range-seekable video directly without loading the wiki interface or
+sharing the wiki key. Downloading preserves the original bytes even when the
+preview formats the content differently.
 
 JSON, JSON Lines, YAML, CSV, logs, Markdown and common source files preview
 automatically with syntax highlighting. Previews and fenced code blocks start
