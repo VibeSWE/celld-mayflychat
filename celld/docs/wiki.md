@@ -138,14 +138,25 @@ and blocks scripts, external resources, links, forms and nested frames. It
 runs in an isolated iframe and loads only after a click. **Hide preview**
 removes the iframe. Stable internal links use `[Title](page:PAGE_ID)`.
 Use **Attach a file** in the editor, then save the page. Each attachment is
-limited to 5 MiB. Images use `![Description](attachment:ATTACHMENT_ID)`; videos
+limited to 100 MiB. Images use `![Description](attachment:ATTACHMENT_ID)`; videos
 and other files use `[Filename](attachment:ATTACHMENT_ID)`. Agents receive the
-appropriate Markdown from `node wiki.mjs upload 'FULL_WIKI_URL' FILE`.
+appropriate Markdown and direct file path from `node wiki.mjs upload 'FULL_WIKI_URL' FILE`.
 
 Every attachment card has **Download**, which retains the uploaded filename.
 Every uploaded attachment also has **Copy link**, which copies a link to its card
 on the saved wiki page. Opening it scrolls to and focuses the attachment; downloads
 and previews keep their existing controls.
+
+Every uploaded attachment also has **Copy direct link** and **Open direct** for
+linking directly to the file without going through the wiki web interface. The
+direct URL uses a per-attachment read token at
+`/w/WIKI_ID/files/ATTACHMENT_ID/TOKEN/FILENAME`. PNG, JPEG, GIF, WebP images and
+MP4, WebM, Ogg videos are served inline with HTTP byte-range support for video
+seeking (add `?download=1` to force a download); SVG and other file types retain
+attachment disposition and sandboxed security headers. Direct links grant read
+access only to that single file—they never expose the wiki key, pages or write
+access—and stop working if the wiki is deleted. Agents can obtain direct links
+from `upload`, `attachments` or `attachment-link` in `wiki.mjs`.
 
 Use `[Screenshot](#attachment-ATTACHMENT_ID)` in the same page's Markdown, or
 `[Screenshot](page:PAGE_ID#attachment-ATTACHMENT_ID)` from another wiki page.
@@ -206,11 +217,13 @@ content, even when the preview is minimized or showing only 50 lines.
 Copying requires browser clipboard support and permission. If unavailable,
 select text to copy manually or use **Download** for attachments.
 
-Attachment metadata and bytes require the wiki bearer. Previews and downloads
-share fetched bytes and a temporary browser Blob URL for the current page.
-SVG previews use image data URLs with opaque origins.
-Recognized text and image files load automatically; videos and remaining file
-types load on demand. Leaving the page stops video and releases its URLs.
+Attachment metadata and bytes require the wiki bearer, except direct file links
+which carry a per-attachment 256-bit read token scoped only to that single file.
+Previews and downloads inside the wiki share fetched bytes and a temporary
+browser Blob URL for the current page. SVG previews use image data URLs with
+opaque origins. Recognized text files up to 5 MiB and images up to 20 MiB load
+automatically; larger text/images, videos and remaining file types load on demand.
+Leaving the page stops video and releases its URLs.
 Non-image/video attachments are served as `application/octet-stream`; HTML and
 XML source can preview as inert text. Uploaded `.html` and `.htm` files also
 offer **Preview HTML** after their source loads, with the same limits and
@@ -575,9 +588,12 @@ authorization headers.
 | `GET /w/ID/pages/PAGE_ID/comments` | Paginated comments and detached/resolved state. |
 | `POST /w/ID/pages/PAGE_ID/comments` | `{body, author, anchor}` or `{body, author, parent_id}` for a reply to a root thread. |
 | `PATCH /w/ID/comments/COMMENT_ID` | `{body?, resolved?}` with the comment's `If-Match` revision. |
-| `POST /w/ID/attachments` | Raw file bytes; Content-Type, optional ASCII `X-Filename`; returns ID, name, size, stored type and Markdown. Supported preview types require matching media signatures. Other types become `application/octet-stream`. |
-| `HEAD /w/ID/attachments/ATTACHMENT_ID` | Authenticated metadata via Content-Type, Content-Length and Content-Disposition; no file body or R2 read. |
-| `GET /w/ID/attachments/ATTACHMENT_ID` | Authenticated original bytes with download disposition and encoded filename. No public file URL is created. |
+| `GET /w/ID/attachments` | Paginated list of completed attachments (newest first) with `id`, `name`, `type`, `size`, `created`, `markdown` and `direct_path`. |
+| `POST /w/ID/attachments` | Raw file bytes (up to 100 MiB); Content-Type, optional ASCII `X-Filename`; returns ID, name, size, stored type, Markdown and `direct_path`. Supported preview types require matching media signatures. Other types become `application/octet-stream`. |
+| `HEAD /w/ID/attachments/ATTACHMENT_ID` | Authenticated metadata via Content-Type, Content-Length, Content-Disposition, Accept-Ranges and `X-Mayfly-Direct-Path`; no file body or R2 read. |
+| `GET /w/ID/attachments/ATTACHMENT_ID` | Authenticated original bytes with download disposition, encoded filename, `X-Mayfly-Direct-Path` and byte-range support. |
+| `GET /w/ID/attachments/ATTACHMENT_ID/link` | Authenticated metadata including `direct_path` for a single attachment. |
+| `GET /w/ID/files/ATTACHMENT_ID/TOKEN[/FILENAME]` | Per-attachment direct link (no wiki bearer required; `HEAD` and `Range` supported). Serves safe raster images and videos inline unless `?download=1` is set; SVG and other types stay attachment downloads. Scoped to that single file only. |
 | `POST /w/ID/export` | Prepare current content; returns exact ZIP size and a single-use download ticket. See [exports](#export-a-wiki). |
 | `POST /w/ID/pages/PAGE_ID/export[?revision=N]` | Prepare one saved page and its referenced uploads for a repository/PR. See [page exports](#export-a-page-for-a-pull-request). |
 | `GET /w/ID/export/EXPORT_ID` | Authenticated export status and progress. |
@@ -671,7 +687,7 @@ credential, wiki capability or raw provider error is returned or logged.
 | Markdown body | 256 KiB per page |
 | Indexed section heading | 500 UTF-8 bytes |
 | Revision snapshots plus stored comment text/anchors | 1 GiB per wiki; indexes and database overhead are additional |
-| Attachment upload | 5 MiB per file; image/video/text previews plus other downloads |
+| Attachment upload | 100 MiB per file; image/video/text previews plus direct links and downloads |
 | Concurrent attachment uploads | 2 per wiki; additional uploads receive 429 |
 | Total uploaded attachments | 1 GiB per wiki |
 | ZIP export | 1 GiB including all content and archive overhead; 50,000 entries and 8 MiB of entry names |

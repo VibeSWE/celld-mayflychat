@@ -35,7 +35,7 @@ body[data-wiki-layout=classic] #wiki-classic-sidebar-open{display:none}
 <label>Editing as<input id="wiki-author" value="human" required maxlength="80"></label>
 <label>Markdown<textarea id="wiki-markdown" spellcheck="false"></textarea></label>
 <div class="wiki-actions"><button type="submit" class="primary">Save page</button><button id="wiki-preview-button" type="button">Preview</button><button id="wiki-cancel-edit" type="button">Cancel</button></div>
-<label>Attach a file (up to 5 MiB)<input id="wiki-upload" type="file"></label><p class="meta">Images and common text files preview inline. Text starts at 50 lines with expand and minimize controls. MP4, WebM and Ogg videos have playback and fullscreen controls. Every file can be downloaded.</p>
+<label>Attach a file (up to 100 MiB)<input id="wiki-upload" type="file"></label><p class="meta">Images and common text files preview inline. Text starts at 50 lines with expand and minimize controls. MP4, WebM and Ogg videos have playback and fullscreen controls. Every file can be downloaded or shared with a direct link.</p>
 <div id="wiki-conflict" class="wiki-conflict" hidden><strong>Another writer changed this page. Your draft is preserved above.</strong><p>Compare the latest Markdown below and merge your draft before saving again.</p><pre id="wiki-conflict-current"></pre><button id="wiki-conflict-merge" type="button">I have merged the changes; use the current revision</button></div>
 <div id="wiki-preview" class="prose wiki-preview" hidden></div>
 </form>

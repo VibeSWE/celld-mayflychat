@@ -41,7 +41,7 @@ function wikiMarkdown(source, context = {}, {sections = true, baseURL} = {}) {
       span.textContent=label+' · Loading attachment…';
       try {
         const info=await context.attachmentInfo(id);
-        const card=mayflyMedia({name:info.name,kind:mayflyMediaKind(info.type,info.name),language:mayflyTextLanguage(info.name,info.type),resolve:()=>context.attachment(id),autoImage:true,autoText:true,renderMarkdown:value=>wikiMarkdown(value,context,{sections:false})});
+        const card=mayflyMedia({name:info.name,kind:mayflyMediaKind(info.type,info.name),language:mayflyTextLanguage(info.name,info.type),resolve:()=>context.attachment(id),autoImage:!(info.size>20971520),autoText:!(info.size>5242880),renderMarkdown:value=>wikiMarkdown(value,context,{sections:false})});
         if(sections&&context.attachmentURL){
           const copy=document.createElement('button');copy.type='button';copy.textContent='Copy link';copy.className='wiki-attachment-copy';
           copy.addEventListener('click',async()=>{
@@ -49,6 +49,17 @@ function wikiMarkdown(source, context = {}, {sections = true, baseURL} = {}) {
             catch{card.querySelector('.media-status').textContent='Could not copy link. Try again.';}
           });
           card.querySelector('.media-actions').append(copy);
+        }
+        if(info.directPath){
+          const directURL=new URL(info.directPath,location.origin).href;
+          const copyDirect=document.createElement('button');copyDirect.type='button';copyDirect.textContent='Copy direct link';copyDirect.className='wiki-attachment-direct-copy';
+          copyDirect.addEventListener('click',async()=>{
+            try{await navigator.clipboard.writeText(directURL);card.querySelector('.media-status').textContent='Direct link copied.';}
+            catch{card.querySelector('.media-status').textContent='Could not copy direct link. Try again.';}
+          });
+          const openDirect=document.createElement('a');openDirect.href=directURL;openDirect.textContent='Open direct';openDirect.className='wiki-attachment-direct';
+          openDirect.target='_blank';openDirect.rel='noopener noreferrer';openDirect.referrerPolicy='no-referrer';
+          card.querySelector('.media-actions').append(copyDirect,openDirect);
         }
         span.replaceWith(card);
       } catch {span.textContent=label+' · Attachment unavailable. ';span.append(retry);}

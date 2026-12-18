@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { b64, bearerHash, canonicalID, failure, HTTPError, json, plain, sourceIP, unb64, readBody } from './protocol';
 import { acceptsHTML, render } from './pages';
-import { attachmentType, bodyJSON, byteLength, commentAnchor, id, label, matchQuery, pageInput, pageSize, positive, revision,
+import { attachmentType, bodyJSON, byteLength, commentAnchor, contentDisposition, directAttachmentPath, id, inlineAttachmentTypes, label, matchQuery, pageInput, pageSize, parseByteRange, positive, revision,
   searchInput, sections, text, wikiLimits, wikiSettings, type CommentAnchor, type PageInput, type SearchInput, type WikiSettingsEnv } from './wiki-core';
 import { rankPassages, relevanceVersion, type SearchHit } from './wiki-search';
 import { clearSpaceLinks, spaceLinks } from './space-links';
@@ -24,7 +24,7 @@ type PageRow = { id: string; path: string; title: string; markdown: string; pare
 type PageLink = Pick<PageRow, 'id' | 'path' | 'title' | 'parent_id'>;
 type CommentRow = { id: string; page_id: string; parent_id: string | null; body: string; author: string; anchor: string;
   revision: number; resolved: number; created_at: string; updated_at: string; seq: number };
-type Attachment = { id: string; key: string; name: string; type: string; size: number; status: string; created: number };
+type Attachment = { id: string; key: string; name: string; type: string; size: number; status: string; created: number; token?: string | null };
 type SearchResult = { version: number; mode: 'keyword' | 'relevance'; fallback?: string; results: SearchHit[] };
 const now = () => new Date().toISOString();
 const notFound = () => new HTTPError(404, 'Wiki or resource not found');
@@ -56,8 +56,12 @@ export class Wiki extends DurableObject<WikiEnv> {
     this.lifecycle = new ResourceLifecycle(ctx, env, 'wiki', {busy: () => this.uploads > 0, changed: () => this.cache.clear()});
     this.exporter = new WikiExporter(this.sql, () => this.meta(), () => this.env.WIKI_FILES);
     this.initialized = !!this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='wiki'").toArray().length;
-    // Artifact tables arrived after wikis; add them to existing databases.
-    if (this.initialized) ensureArtifactSchema(this.sql);
+    // Artifact tables and attachment direct-link tokens arrived after wikis; add them to existing databases.
+    if (this.initialized) {
+      ensureArtifactSchema(this.sql);
+      const attachmentCols = this.sql.exec<{ name: string }>('PRAGMA table_info(attachments)').toArray().map(row => row.name);
+      if (!attachmentCols.includes('token')) this.sql.exec('ALTER TABLE attachments ADD COLUMN token TEXT');
+    }
     this.artifacts = new WikiArtifacts({ sql: this.sql, transaction: fn => this.ctx.storage.transactionSync(fn), charge: bytes => this.charge(bytes),
       activity: () => this.lifecycle.activity(), complete: input => this.ai.complete(input) });
     this.ai = new ArtifactAI(env, () => this.meta().id);
@@ -168,7 +172,7 @@ export class Wiki extends DurableObject<WikiEnv> {
       this.sql.exec('CREATE TABLE changes(seq INTEGER PRIMARY KEY,kind TEXT NOT NULL,page_id TEXT,revision INTEGER,at TEXT NOT NULL)');
       this.sql.exec('CREATE TABLE comments(id TEXT PRIMARY KEY,page_id TEXT NOT NULL,parent_id TEXT,body TEXT NOT NULL,author TEXT NOT NULL,anchor TEXT NOT NULL,revision INTEGER NOT NULL,resolved INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,seq INTEGER NOT NULL)');
       this.sql.exec('CREATE INDEX page_comments ON comments(page_id,seq)');
-      this.sql.exec('CREATE TABLE attachments(id TEXT PRIMARY KEY,key TEXT NOT NULL,name TEXT NOT NULL,type TEXT NOT NULL,size INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL)');
+      this.sql.exec('CREATE TABLE attachments(id TEXT PRIMARY KEY,key TEXT NOT NULL,name TEXT NOT NULL,type TEXT NOT NULL,size INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,token TEXT)');
       ensureArtifactSchema(this.sql);
       this.sql.exec('INSERT INTO wiki VALUES (1,?,?,?,0,0,0,0)', wikiID, title, auth);
       this.lifecycle.create(wikiID);
@@ -198,6 +202,25 @@ export class Wiki extends DurableObject<WikiEnv> {
       if (download[1] !== this.meta().id) throw notFound();
       // The single-use, five-minute export ticket grants only this download.
       return this.exporter.download(request, download[2]);
+    }
+    const direct = /^\/w\/([A-Za-z0-9_-]{22})\/files\/([a-f0-9-]{36})\/([A-Za-z0-9_-]{43})(?:\/[^/]+)?$/.exec(url.pathname);
+    if (direct && (request.method === 'GET' || request.method === 'HEAD')) {
+      const meta = this.meta();
+      if (direct[1] !== meta.id) throw notFound();
+      const verifyDirect = () => {
+        this.meta();
+        const row = this.sql.exec<Attachment>("SELECT * FROM attachments WHERE id=? AND status='ready'", direct[2]).toArray()[0];
+        const expected = row?.token;
+        if (!row || !expected || expected.length !== 43 || !crypto.subtle.timingSafeEqual(new TextEncoder().encode(expected), new TextEncoder().encode(direct[3]))) throw notFound();
+        return row;
+      };
+      const attachment = verifyDirect();
+      const forceDownload = url.searchParams.get('download') === '1';
+      return this.serveAttachment(request, attachment, {
+        inline: !forceDownload && inlineAttachmentTypes.has(attachment.type),
+        directCSP: true,
+        recheck: () => { verifyDirect(); },
+      });
     }
     const hash = await bearerHash(request);
     const meta = this.authorize(hash);
@@ -388,23 +411,38 @@ export class Wiki extends DurableObject<WikiEnv> {
       this.authorize(hash);
       return json(await this.search(input, hash));
     }
+    if (path === '/attachments' && get) {
+      const limit = pageSize(url.searchParams.get('limit'));
+      const afterRaw = url.searchParams.get('after');
+      const rows = afterRaw
+        ? this.sql.exec<Attachment & { rid: number }>("SELECT rowid AS rid,* FROM attachments WHERE status='ready' AND rowid<? ORDER BY rowid DESC LIMIT ?", positive(afterRaw, 'after'), limit + 1).toArray()
+        : this.sql.exec<Attachment & { rid: number }>("SELECT rowid AS rid,* FROM attachments WHERE status='ready' ORDER BY rowid DESC LIMIT ?", limit + 1).toArray();
+      return json({
+        attachments: rows.slice(0, limit).map(row => this.attachmentMetadata(meta, row)),
+        next: rows.length > limit ? rows[limit - 1].rid : null,
+      });
+    }
     if (path === '/attachments' && request.method === 'POST') {
       if (this.uploads >= wikiLimits.uploadsConcurrent) throw new HTTPError(429, 'Wiki uploads are busy; retry later');
       this.uploads++;
       try { return await this.upload(request, hash); } finally { this.uploads--; }
     }
+    const attachmentLinkMatch = /^\/attachments\/([^/]+)\/link$/.exec(path);
+    if (attachmentLinkMatch && get) {
+      const attachment = this.sql.exec<Attachment>("SELECT * FROM attachments WHERE id=? AND status='ready'", id(attachmentLinkMatch[1])).toArray()[0];
+      if (!attachment) throw notFound();
+      return json(this.attachmentMetadata(meta, attachment));
+    }
     const attachmentMatch = /^\/attachments\/([^/]+)$/.exec(path);
     if (attachmentMatch && get) {
       const attachment = this.sql.exec<Attachment>("SELECT * FROM attachments WHERE id=? AND status='ready'", id(attachmentMatch[1])).toArray()[0];
       if (!attachment) throw notFound();
-      if (!this.env.WIKI_FILES) throw new HTTPError(503, 'Wiki attachment storage is not configured');
-      const headers = { 'Content-Type': attachment.type, 'Content-Length': String(attachment.size),
-        'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(attachment.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()), 'Cache-Control': 'no-store' };
-      if (request.method === 'HEAD') return new Response(null, { headers });
-      const file = await this.env.WIKI_FILES.get(attachment.key);
-      this.authorize(hash);
-      if (!file) throw notFound();
-      return new Response(file.body, { headers });
+      const directPath = directAttachmentPath(meta.id, attachment.id, this.ensureAttachmentToken(attachment), attachment.name);
+      return this.serveAttachment(request, attachment, {
+        inline: false,
+        directPath,
+        recheck: () => { this.authorize(hash); },
+      });
     }
     throw notFound();
   }
@@ -456,30 +494,190 @@ export class Wiki extends DurableObject<WikiEnv> {
     this.cache.set(key, ranked);
     return { version, mode: 'relevance', results: ranked.slice(0, input.limit) };
   }
+  private attachmentMarkdown(attachment: Pick<Attachment, 'id' | 'name' | 'type'>) {
+    return `${attachment.type.startsWith('image/') ? '!' : ''}[${attachment.name.replace(/[\[\]\\]/g, '')}](attachment:${attachment.id})`;
+  }
+  private ensureAttachmentToken(attachment: Attachment): string {
+    if (attachment.token && /^[A-Za-z0-9_-]{43}$/.test(attachment.token)) return attachment.token;
+    const generated = b64(crypto.getRandomValues(new Uint8Array(32)));
+    this.sql.exec('UPDATE attachments SET token=? WHERE id=? AND token IS NULL', generated, attachment.id);
+    const current = this.sql.exec<{ token: string | null }>('SELECT token FROM attachments WHERE id=?', attachment.id).toArray()[0]?.token;
+    return current && /^[A-Za-z0-9_-]{43}$/.test(current) ? current : generated;
+  }
+  private attachmentMetadata(meta: Meta, attachment: Attachment) {
+    const token = this.ensureAttachmentToken(attachment);
+    return {
+      id: attachment.id,
+      name: attachment.name,
+      type: attachment.type,
+      size: attachment.size,
+      created: attachment.created,
+      markdown: this.attachmentMarkdown(attachment),
+      direct_path: directAttachmentPath(meta.id, attachment.id, token, attachment.name),
+    };
+  }
+  private async serveAttachment(request: Request, attachment: Attachment, options: { inline: boolean; directPath?: string; directCSP?: boolean; recheck: () => void }): Promise<Response> {
+    if (!this.env.WIKI_FILES) throw new HTTPError(503, 'Wiki attachment storage is not configured');
+    const directCSP = options.inline
+      ? "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+      : "sandbox; default-src 'none'";
+    const headers: Record<string, string> = {
+      'Content-Type': attachment.type,
+      'Content-Disposition': contentDisposition(attachment.name, options.inline),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      ...(options.directPath ? { 'X-Mayfly-Direct-Path': options.directPath } : {}),
+      ...(options.directCSP ? { 'Content-Security-Policy': directCSP } : {}),
+    };
+    if (request.method === 'HEAD') return new Response(null, { headers: { ...headers, 'Content-Length': String(attachment.size) } });
+    const range = parseByteRange(request.headers.get('Range'), attachment.size);
+    if (range === 'invalid') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${attachment.size}` } });
+    if (range) {
+      const length = range.end - range.start + 1;
+      const file = await this.env.WIKI_FILES.get(attachment.key, { range: { offset: range.start, length } });
+      options.recheck();
+      if (!file) throw notFound();
+      return new Response(file.body, {
+        status: 206,
+        headers: { ...headers, 'Content-Range': `bytes ${range.start}-${range.end}/${attachment.size}`, 'Content-Length': String(length) },
+      });
+    }
+    const file = await this.env.WIKI_FILES.get(attachment.key);
+    options.recheck();
+    if (!file) throw notFound();
+    return new Response(file.body, { headers: { ...headers, 'Content-Length': String(attachment.size), 'X-Mayfly-Attachment-Bytes': String(attachment.size) } });
+  }
   private async upload(request: Request, hash: Uint8Array | undefined): Promise<Response> {
     const bucket = this.env.WIKI_FILES;
     if (!bucket) throw new HTTPError(503, 'Wiki attachment storage is not configured');
     if (!request.body) throw new HTTPError(400, 'Empty attachment');
-    const reader = request.body.getReader(), parts: Uint8Array[] = [];
+    const declaredHeader = request.headers.get('Content-Type') ?? '';
+    const declaredType = declaredHeader.split(';')[0].trim().toLowerCase();
+    const rawLength = request.headers.get('Content-Length');
+    let declaredLength: number | null = null;
+    if (rawLength !== null && /^[0-9]+$/.test(rawLength.trim())) {
+      const parsed = Number(rawLength.trim());
+      if (Number.isSafeInteger(parsed)) declaredLength = parsed;
+    }
+    if (declaredLength === 0) { await request.body.cancel().catch(() => {}); throw new HTTPError(400, 'Empty attachment'); }
+    if (declaredLength !== null && declaredLength > wikiLimits.attachmentBytes) { await request.body.cancel().catch(() => {}); throw new HTTPError(413, 'Attachment exceeds 100 MiB'); }
+    const name = label(request.headers.get('X-Filename') ?? 'attachment', 'filename', 200);
+    const token = b64(crypto.getRandomValues(new Uint8Array(32)));
+    const attachmentID = crypto.randomUUID();
+    const reader = request.body.getReader();
+
+    // Stream non-SVG uploads with known Content-Length directly to R2 so 100 MiB
+    // uploads do not buffer twice in Worker memory.
+    if (declaredLength !== null && declaredType !== 'image/svg+xml') {
+      const headParts: Uint8Array[] = [];
+      let headSize = 0, done = false;
+      try {
+        while (headSize < 12) {
+          const chunk = await reader.read();
+          if (chunk.done) { done = true; break; }
+          headSize += chunk.value.byteLength;
+          if (headSize > wikiLimits.attachmentBytes || headSize > declaredLength) throw new HTTPError(413, 'Attachment exceeds 100 MiB');
+          headParts.push(chunk.value);
+        }
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+      }
+      if (!headSize) {
+        await reader.cancel().catch(() => {});
+        throw new HTTPError(400, 'Empty attachment');
+      }
+      const head = new Uint8Array(headSize);
+      let headOffset = 0;
+      for (const part of headParts) { head.set(part, headOffset); headOffset += part.byteLength; }
+      let type: string;
+      try { type = attachmentType(declaredHeader, head); }
+      catch (error) { await reader.cancel().catch(() => {}); throw error; }
+      if (done && headSize !== declaredLength) throw new HTTPError(400, 'Attachment upload was incomplete');
+      const meta = this.authorize(hash), key = `${meta.id}/${attachmentID}`;
+      try {
+        this.ctx.storage.transactionSync(() => {
+          if (meta.attachment_bytes + declaredLength! > wikiLimits.attachmentsBytes) throw new HTTPError(429, 'Wiki attachment budget reached (1 GiB)');
+          this.sql.exec('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)', attachmentID, key, name, type, declaredLength, 'pending', Date.now(), token);
+          this.sql.exec('UPDATE wiki SET attachment_bytes=attachment_bytes+? WHERE singleton=1', declaredLength);
+        });
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+      }
+      // The durable pending record allows an alarm to remove interrupted uploads.
+      await this.scheduleCleanup(Date.now() + 600000);
+      try {
+        if (done) {
+          await bucket.put(key, head, { httpMetadata: { contentType: type } });
+        } else {
+          const fixed = new FixedLengthStream(declaredLength);
+          const writer = fixed.writable.getWriter();
+          let streamed = 0;
+          const pump = (async () => {
+            try {
+              await writer.write(head);
+              streamed += head.byteLength;
+              for (;;) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                streamed += chunk.value.byteLength;
+                if (streamed > declaredLength!) throw new HTTPError(400, 'Attachment upload exceeded Content-Length');
+                await writer.write(chunk.value);
+              }
+              if (streamed !== declaredLength) throw new HTTPError(400, 'Attachment upload was incomplete');
+              await writer.close();
+            } catch (error) {
+              await writer.abort(error).catch(() => {});
+              await reader.cancel().catch(() => {});
+              throw error;
+            }
+          })();
+          const putPromise = bucket.put(key, fixed.readable, { httpMetadata: { contentType: type } });
+          const results = await Promise.allSettled([pump, putPromise]);
+          const rejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+          if (rejected) throw rejected.reason;
+        }
+        this.authorize(hash);
+        if (!this.sql.exec("SELECT 1 FROM attachments WHERE id=? AND status='pending'", attachmentID).toArray().length) throw new Error('Upload expired');
+        this.ctx.storage.transactionSync(() => {
+          this.sql.exec("UPDATE attachments SET status='ready' WHERE id=?", attachmentID);
+          this.change('attachment_created', null, null);
+        });
+        return json({
+          id: attachmentID, name, type, size: declaredLength,
+          markdown: this.attachmentMarkdown({ id: attachmentID, name, type }),
+          direct_path: directAttachmentPath(meta.id, attachmentID, token, name),
+        }, 201);
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        this.sql.exec("INSERT INTO attachments VALUES (?,?,?,?,0,'delete',?,?) ON CONFLICT(id) DO UPDATE SET status='delete'", attachmentID, key, name, type, Date.now(), token);
+        await this.scheduleCleanup(Date.now() + 1000);
+        if (error instanceof HTTPError && error.status >= 400 && error.status < 500) throw error;
+        throw new HTTPError(503, 'Attachment upload did not complete');
+      }
+    }
+
+    // Chunked uploads without Content-Length and SVGs (which require full UTF-8 validation).
+    const parts: Uint8Array[] = [];
     let size = 0;
     try {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (size > wikiLimits.attachmentBytes) throw new HTTPError(413, 'Attachment exceeds 5 MiB');
+        if (size > wikiLimits.attachmentBytes) throw new HTTPError(413, 'Attachment exceeds 100 MiB');
         parts.push(value);
       }
-    } finally { await reader.cancel(); }
+    } finally { await reader.cancel().catch(() => {}); }
     const bytes = new Uint8Array(size); let offset = 0;
     for (const part of parts) { bytes.set(part, offset); offset += part.length; }
     if (!size) throw new HTTPError(400, 'Empty attachment');
-    const type=attachmentType(request.headers.get('Content-Type') ?? '',bytes);
-    const meta = this.authorize(hash), attachmentID = crypto.randomUUID(), key = `${meta.id}/${attachmentID}`;
-    const name = label(request.headers.get('X-Filename') ?? 'attachment', 'filename', 200);
+    const type = attachmentType(declaredHeader, bytes);
+    const meta = this.authorize(hash), key = `${meta.id}/${attachmentID}`;
     this.ctx.storage.transactionSync(() => {
       if (meta.attachment_bytes + size > wikiLimits.attachmentsBytes) throw new HTTPError(429, 'Wiki attachment budget reached (1 GiB)');
-      this.sql.exec('INSERT INTO attachments VALUES (?,?,?,?,?,?,?)', attachmentID, key, name, type, size, 'pending', Date.now());
+      this.sql.exec('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)', attachmentID, key, name, type, size, 'pending', Date.now(), token);
       this.sql.exec('UPDATE wiki SET attachment_bytes=attachment_bytes+? WHERE singleton=1', size);
     });
     // The durable pending record allows an alarm to remove interrupted uploads.
@@ -492,11 +690,15 @@ export class Wiki extends DurableObject<WikiEnv> {
         this.sql.exec("UPDATE attachments SET status='ready' WHERE id=?", attachmentID);
         this.change('attachment_created', null, null);
       });
-      return json({ id: attachmentID, name, type, size, markdown: `${type.startsWith('image/')?'!':''}[${name.replace(/[\[\]\\]/g, '')}](attachment:${attachmentID})` }, 201);
+      return json({
+        id: attachmentID, name, type, size,
+        markdown: this.attachmentMarkdown({ id: attachmentID, name, type }),
+        direct_path: directAttachmentPath(meta.id, attachmentID, token, name),
+      }, 201);
     } catch {
       // If cleanup raced a slow object-store write, requeue its key without
       // charging the reservation a second time.
-      this.sql.exec("INSERT INTO attachments VALUES (?,?,?,?,0,'delete',?) ON CONFLICT(id) DO UPDATE SET status='delete'", attachmentID, key, name, type, Date.now());
+      this.sql.exec("INSERT INTO attachments VALUES (?,?,?,?,0,'delete',?,?) ON CONFLICT(id) DO UPDATE SET status='delete'", attachmentID, key, name, type, Date.now(), token);
       await this.scheduleCleanup(Date.now() + 1000);
       throw new HTTPError(503, 'Attachment upload did not complete');
     }
@@ -591,7 +793,7 @@ export async function wikiRoute(request: Request, env: WikiEnv): Promise<Respons
     if (!request.headers.has('Authorization')) return plain(`Mayfly Wiki\n\nThe complete URL fragment is the access capability. This shell contains no wiki content.\nDownload ${url.origin}/static/wiki.mjs and inspect it, then run:\nnode wiki.mjs read 'FULL_WIKI_URL'\n\nDownload and inspect ${url.origin}/static/spaces.mjs to find or create linked chats:\nnode spaces.mjs links 'FULL_WIKI_URL'\nnode spaces.mjs chat 'FULL_WIKI_URL'\nLinking shares access with everyone holding either complete URL.\n\nAPI and key derivation: ${url.origin}/docs/wiki.md\nPlaintext wiki; anyone holding the full URL can read, edit and delete it.\n`);
   }
   const headers = new Headers();
-  for (const name of ['Authorization', 'Accept', 'Content-Type', 'If-Match', 'X-Filename']) {
+  for (const name of ['Authorization', 'Accept', 'Content-Type', 'Content-Length', 'If-Match', 'X-Filename', 'Range']) {
     const value = request.headers.get(name); if (value !== null) headers.set(name, value);
   }
   return env.WIKIS.get(env.WIKIS.idFromName(match[1])).fetch(new Request(request, { headers, redirect: 'manual' }));

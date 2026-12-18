@@ -9,8 +9,41 @@ export interface WikiSettingsEnv {
   TYPESAFE_MODEL?: string;
 }
 export const wikiLimits = { pages: 10000, pageBytes: 262144, historyBytes: 1073741824,
-  attachmentBytes: 5242880, attachmentsBytes: 1073741824, commentsPerPage: 1000,
+  attachmentBytes: 104857600, attachmentsBytes: 1073741824, commentsPerPage: 1000,
   pageSize: 100, candidates: 20, searchMS: 1000, searchConcurrent: 4, uploadsConcurrent: 2 };
+export const inlineAttachmentTypes = new Set([
+  'image/png', 'image/jpeg', 'image/gif', 'image/webp',
+  'video/mp4', 'video/webm', 'video/ogg',
+]);
+export function contentDisposition(name: string, inline = false): string {
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encoded}`;
+}
+export function directAttachmentPath(wikiID: string, attachmentID: string, token: string, name: string): string {
+  let safe = name.replace(/[/\\]+/g, '_').trim();
+  if (!safe || safe === '.' || safe === '..') safe = 'attachment';
+  const encoded = encodeURIComponent(safe).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `/w/${wikiID}/files/${attachmentID}/${token}/${encoded}`;
+}
+export function parseByteRange(header: string | null, size: number): { start: number; end: number } | 'invalid' | null {
+  if (!header) return null;
+  const match = /^bytes=([0-9]*)-([0-9]*)$/i.exec(header.trim());
+  if (!match) return null;
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return null;
+  if (size <= 0) return 'invalid';
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return 'invalid';
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(rawStart);
+  if (!Number.isSafeInteger(start) || start >= size) return 'invalid';
+  if (!rawEnd) return { start, end: size - 1 };
+  const end = Number(rawEnd);
+  if (!Number.isSafeInteger(end) || end < start) return 'invalid';
+  return { start, end: Math.min(end, size - 1) };
+}
 // Only recognized media types can be previewed. SVG stays an attachment over
 // HTTP and is rendered only in an image context by the browser.
 export function attachmentType(declared: string, bytes: Uint8Array): string {
